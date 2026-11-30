@@ -1638,6 +1638,358 @@ class EmailReportGenerator {
 // 5. EXPORTADOR E IMPORTADOR DE SHAREPOINT / CSV
 // ==========================================
 class SharePointBridge {
+  static COLUMN_PATTERNS = {
+    id: ['title', 'titulo', 'folio', 'id', 'ticket', 'nopedido', 'numorden', 'orden', 'solicitud', 'numeropedido', 'numerodesolicitud'],
+    solicitante: ['solicitante', 'createdby', 'creadopor', 'usuario', 'nombre', 'remitente', 'responsable', 'requester', 'autor', 'solicitadopor'],
+    area: ['area', 'linea', 'ubicacion', 'departamento', 'arealinea', 'seccion', 'planta', 'celda', 'ubicacionarea'],
+    estructuraNombre: ['estructura', 'estructuranombre', 'tipodeestructura', 'estructurasolicitada', 'item', 'producto', 'modelo', 'descripcion', 'descripciondeestructura', 'equipo', 'requerimiento', 'nombreestructura'],
+    cantidad: ['cantidad', 'quantity', 'qty', 'cant', 'piezas', 'pzs', 'numerodepiezas', 'piezastotal'],
+    prioridad: ['prioridad', 'priority', 'urgencia', 'criticidad', 'nivelprioridad', 'importancia'],
+    estado: ['estado', 'status', 'estatus', 'fase', 'etapa', 'situacion'],
+    horasEstimadas: ['horasestimadas', 'horas', 'tiempoestimado', 'tiempo', 'hrs', 'estimadohoras', 'horashombre'],
+    fechaRequerida: ['fecharequerida', 'requireddate', 'fechaentrega', 'fechadeentregadeseada', 'fecharequerimiento', 'fechacompromiso', 'fechalimite', 'fechadeentrega', 'fecha'],
+    fechaSolicitud: ['fechasolicitud', 'created', 'creado', 'fechadecreacion', 'fecharegistro', 'fechapedido'],
+    sketchupRef: ['sketchupref', 'sketchup', 'referencia', 'croquis', 'plano', 'planocroquis', 'diseno', 'modeloskp'],
+    notas: ['notas', 'notes', 'comentarios', 'comments', 'observaciones', 'detalle', 'especificaciones', 'detalles']
+  };
+
+  /**
+   * Normaliza texto de encabezados eliminando acentos, espacios y caracteres especiales
+   */
+  static cleanHeader(str) {
+    if (!str) return '';
+    return str.toString()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '');
+  }
+
+  /**
+   * Normaliza cualquier formato de fecha (números seriales de Excel, ISO, DD/MM/YYYY, etc.) a YYYY-MM-DD
+   */
+  static normalizeDate(val) {
+    if (!val) return '';
+    if (val instanceof Date && !isNaN(val.getTime())) {
+      return val.toISOString().split('T')[0];
+    }
+    const s = String(val).trim();
+    if (!s) return '';
+
+    // Manejo de número serial de Excel (ej: 45620)
+    const num = Number(s);
+    if (!isNaN(num) && num > 30000 && num < 60000) {
+      const excelEpoch = new Date(Date.UTC(1899, 11, 30));
+      const d = new Date(excelEpoch.getTime() + num * 86400000);
+      if (!isNaN(d.getTime())) return d.toISOString().split('T')[0];
+    }
+
+    // YYYY-MM-DD o YYYY/MM/DD
+    const isoMatch = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+    if (isoMatch) {
+      return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
+    }
+
+    // DD/MM/YYYY o DD-MM-YYYY (común en español / México)
+    const dmyMatch = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
+    if (dmyMatch) {
+      return `${dmyMatch[3]}-${dmyMatch[2].padStart(2, '0')}-${dmyMatch[1].padStart(2, '0')}`;
+    }
+
+    // Intento con Date.parse
+    const parsed = new Date(s);
+    if (!isNaN(parsed.getTime())) {
+      return parsed.toISOString().split('T')[0];
+    }
+    return s;
+  }
+
+  /**
+   * Normaliza valores de prioridad
+   */
+  static normalizePriority(val) {
+    if (!val) return 'Normal';
+    const s = String(val).trim().toLowerCase();
+    if (s.includes('crit') || s.includes('paro') || s.includes('urg') || s.includes('inmed') || s.includes('emergencia')) return 'Crítica';
+    if (s.includes('alt') || s.includes('high') || s.includes('p1') || s.includes('asap') || s.includes('kaizen')) return 'Alta';
+    if (s.includes('baj') || s.includes('low') || s.includes('p3') || s.includes('p4')) return 'Baja';
+    return 'Normal';
+  }
+
+  /**
+   * Parser robusto de CSV/TSV independiente para entornos offline o sin SheetJS
+   */
+  static parseCsvFallback(text) {
+    if (!text) return [];
+    // Limpiar BOM
+    const cleanText = text.replace(/^\uFEFF/, '');
+    const lines = cleanText.split(/\r?\n/).filter(l => l.trim().length > 0);
+    if (lines.length === 0) return [];
+
+    // Autodetección de delimitador (, ; o \t)
+    const firstLine = lines[0];
+    const commaCount = (firstLine.match(/,/g) || []).length;
+    const semiCount = (firstLine.match(/;/g) || []).length;
+    const tabCount = (firstLine.match(/\t/g) || []).length;
+
+    let delimiter = ',';
+    if (semiCount > commaCount && semiCount >= tabCount) delimiter = ';';
+    else if (tabCount > commaCount && tabCount > semiCount) delimiter = '\t';
+
+    const parseLine = (line) => {
+      const result = [];
+      let cur = '';
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const c = line[i];
+        if (c === '"') {
+          if (inQuotes && line[i + 1] === '"') {
+            cur += '"';
+            i++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (c === delimiter && !inQuotes) {
+          result.push(cur.trim());
+          cur = '';
+        } else {
+          cur += c;
+        }
+      }
+      result.push(cur.trim());
+      return result;
+    };
+
+    const headers = parseLine(lines[0]).map(h => h.replace(/^["']|["']$/g, '').trim());
+    const rows = [];
+
+    for (let i = 1; i < lines.length; i++) {
+      const values = parseLine(lines[i]).map(v => v.replace(/^["']|["']$/g, '').trim());
+      if (values.every(v => v === '')) continue;
+      const rowObj = {};
+      headers.forEach((h, idx) => {
+        rowObj[h] = values[idx] || '';
+      });
+      rows.push(rowObj);
+    }
+    return rows;
+  }
+
+  /**
+   * Procesa un archivo Excel (.xlsx, .xls) o CSV (.csv, .tsv, .txt) descargado de SharePoint
+   */
+  static async parseFile(file) {
+    return new Promise((resolve, reject) => {
+      if (!file) return reject(new Error('No se seleccionó ningún archivo.'));
+      const isBinaryExcel = /\.(xlsx|xls|xlsb|ods)$/i.test(file.name);
+      const reader = new FileReader();
+
+      reader.onload = (e) => {
+        try {
+          let rawRows = [];
+          if (typeof XLSX !== 'undefined') {
+            const data = new Uint8Array(e.target.result);
+            const wb = XLSX.read(data, { type: 'array', cellDates: true });
+            if (!wb.SheetNames || wb.SheetNames.length === 0) {
+              throw new Error('El archivo de Excel no contiene ninguna hoja.');
+            }
+            const firstSheet = wb.Sheets[wb.SheetNames[0]];
+            rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '', raw: false });
+          } else if (!isBinaryExcel) {
+            const textDecoder = new TextDecoder('utf-8');
+            const text = textDecoder.decode(e.target.result);
+            rawRows = SharePointBridge.parseCsvFallback(text);
+          } else {
+            throw new Error('La librería para leer archivos Excel (.xlsx) aún no se ha cargado. Por favor espera un momento o revisa tu conexión a la red.');
+          }
+
+          if (!rawRows || rawRows.length === 0) {
+            throw new Error('El archivo seleccionado está vacío o no contiene filas de pedidos válidas.');
+          }
+
+          const currentOrders = MoonshineStore.getOrders();
+          const existingIds = new Set(currentOrders.map(o => (o.id || '').trim().toUpperCase()));
+          const catalog = MoonshineStore.getCatalog();
+          const headers = Object.keys(rawRows[0] || {});
+
+          // Mapeo inteligente de columnas
+          const colMap = {};
+          const matchedFields = {};
+          headers.forEach(h => {
+            const clean = SharePointBridge.cleanHeader(h);
+            for (const [field, patterns] of Object.entries(SharePointBridge.COLUMN_PATTERNS)) {
+              if (!colMap[field]) {
+                const matchFound = patterns.some(p => {
+                  return clean === p || clean.startsWith(p) || clean.includes(p) || p.includes(clean);
+                });
+                if (matchFound) {
+                  colMap[field] = h;
+                  matchedFields[field] = h;
+                }
+              }
+            }
+          });
+
+          let generatedCounter = 1;
+          const mappedOrders = rawRows.map((row, idx) => {
+            const getVal = (field) => {
+              const key = colMap[field];
+              return key && row[key] !== undefined ? String(row[key]).trim() : '';
+            };
+
+            let folio = getVal('id');
+            if (!folio) {
+              folio = `MSH-SP-${new Date().getFullYear()}-${String(currentOrders.length + generatedCounter).padStart(3, '0')}`;
+              generatedCounter++;
+            }
+
+            const solicitante = getVal('solicitante') || 'Solicitante SharePoint';
+            const area = getVal('area') || 'General';
+            let estructuraNombre = getVal('estructuraNombre') || 'Estructura Estándar';
+            const cantidad = Math.max(1, parseInt(getVal('cantidad') || '1', 10) || 1);
+            const prioridad = SharePointBridge.normalizePriority(getVal('prioridad'));
+            
+            // Estado por defecto: Pendiente para que entre a la cola de fabricación
+            let estado = getVal('estado');
+            const validStates = ['Pendiente', 'Programado', 'En Fabricación', 'Listo para Entrega', 'Entregado'];
+            if (!estado || !validStates.includes(estado)) {
+              estado = 'Pendiente';
+            }
+
+            // Buscar en catálogo
+            let estructuraId = '';
+            let horasEstimadas = parseFloat(getVal('horasEstimadas')) || 0;
+            const normEst = estructuraNombre.toLowerCase();
+            const matchedCat = catalog.find(c => {
+              const cName = c.name.toLowerCase();
+              return cName === normEst || normEst.includes(cName) || cName.includes(normEst);
+            });
+
+            if (matchedCat) {
+              estructuraId = matchedCat.id;
+              if (horasEstimadas <= 0) {
+                horasEstimadas = (matchedCat.baseHours || 5.0) * cantidad;
+              }
+            } else if (horasEstimadas <= 0) {
+              horasEstimadas = 5.0 * cantidad;
+            }
+
+            const fechaRequerida = SharePointBridge.normalizeDate(getVal('fechaRequerida')) || '';
+            const fechaSolicitud = SharePointBridge.normalizeDate(getVal('fechaSolicitud')) || new Date().toISOString().split('T')[0];
+            const sketchupRef = getVal('sketchupRef') || '';
+            const notas = getVal('notas') || '';
+
+            const isExisting = existingIds.has(folio.trim().toUpperCase());
+
+            return {
+              id: folio,
+              solicitante,
+              area,
+              estructuraId,
+              estructuraNombre,
+              cantidad,
+              prioridad,
+              estado,
+              horasEstimadas,
+              fechaSolicitud,
+              fechaRequerida,
+              canalEntrada: 'SharePoint File Import',
+              sketchupRef,
+              notas,
+              progresoHoras: 0,
+              isExisting
+            };
+          });
+
+          const newOrders = mappedOrders.filter(o => !o.isExisting);
+          const existingOrders = mappedOrders.filter(o => o.isExisting);
+
+          resolve({
+            fileName: file.name,
+            fileSize: file.size,
+            totalRows: mappedOrders.length,
+            orders: mappedOrders,
+            newCount: newOrders.length,
+            existingCount: existingOrders.length,
+            colMap: matchedFields,
+            detectedHeaders: headers
+          });
+        } catch (err) {
+          reject(err);
+        }
+      };
+
+      reader.onerror = () => reject(new Error('No se pudo leer el archivo seleccionado.'));
+      reader.readAsArrayBuffer(file);
+    });
+  }
+
+  /**
+   * Inserta y consolida los pedidos procesados directamente en la cola de Moonshine
+   */
+  static commitOrdersToQueue(orders, options = {}) {
+    const {
+      defaultStatus = 'Pendiente',
+      autoSchedule = true,
+      updateExisting = true
+    } = options;
+
+    let currentOrders = MoonshineStore.getOrders();
+    let updatedCount = 0;
+    let newCount = 0;
+
+    orders.forEach(imported => {
+      const existingIdx = currentOrders.findIndex(o => 
+        (o.id && imported.id && o.id.trim().toUpperCase() === imported.id.trim().toUpperCase())
+      );
+
+      if (existingIdx !== -1) {
+        if (updateExisting) {
+          // Actualizar datos respetando el progreso ya acumulado
+          currentOrders[existingIdx] = {
+            ...currentOrders[existingIdx],
+            solicitante: imported.solicitante || currentOrders[existingIdx].solicitante,
+            area: imported.area || currentOrders[existingIdx].area,
+            estructuraNombre: imported.estructuraNombre || currentOrders[existingIdx].estructuraNombre,
+            cantidad: imported.cantidad || currentOrders[existingIdx].cantidad,
+            prioridad: imported.prioridad || currentOrders[existingIdx].prioridad,
+            fechaRequerida: imported.fechaRequerida || currentOrders[existingIdx].fechaRequerida,
+            notas: imported.notas ? (currentOrders[existingIdx].notas ? currentOrders[existingIdx].notas + ' | ' + imported.notas : imported.notas) : currentOrders[existingIdx].notas
+          };
+          updatedCount++;
+        }
+      } else {
+        // Pedido nuevo que entra a la cola
+        const newOrder = {
+          ...imported,
+          estado: defaultStatus,
+          progresoHoras: 0,
+          canalEntrada: 'SharePoint Sync',
+          fechaSolicitud: imported.fechaSolicitud || new Date().toISOString().split('T')[0]
+        };
+        delete newOrder.isExisting;
+        currentOrders.unshift(newOrder); // A la cola
+        newCount++;
+      }
+    });
+
+    MoonshineStore.saveOrders(currentOrders);
+
+    // Auto-secuenciar en la planificación de turnos
+    if (autoSchedule && typeof SchedulingEngine !== 'undefined') {
+      SchedulingEngine.runAutoSchedule();
+    }
+
+    // Actualizar todas las vistas del sistema
+    if (typeof renderOrdersTable === 'function') renderOrdersTable();
+    if (typeof renderWeeklyGrid === 'function') renderWeeklyGrid();
+    if (typeof renderDeliveryStatusPlan === 'function') renderDeliveryStatusPlan();
+    if (typeof renderTallerFloor === 'function') renderTallerFloor();
+    if (typeof updateKPIs === 'function') updateKPIs();
+
+    return { total: orders.length, newCount, updatedCount };
+  }
+
   /**
    * Exporta las órdenes en formato CSV compatible directo con importación de listas de SharePoint
    */
@@ -1688,45 +2040,30 @@ class SharePointBridge {
   }
 
   /**
-   * Importa archivo CSV exportado desde SharePoint
+   * Importa archivo CSV exportado desde SharePoint (retrocompatibilidad)
    */
   static parseSharePointCsv(csvText) {
-    const lines = csvText.split(/\r?\n/).filter(line => line.trim().length > 0);
-    if (lines.length < 2) throw new Error('El archivo CSV no contiene filas de datos válidas.');
-
-    const headers = lines[0].split(',').map(h => h.replace(/^["']|["']$/g, '').trim());
-    const importedOrders = [];
-
-    for (let i = 1; i < lines.length; i++) {
-      // Regex para respetar comas dentro de comillas
-      const values = lines[i].match(/(".*?"|[^",\s]+)(?=\s*,|\s*$)/g) || lines[i].split(',');
-      const cleanValues = values.map(v => v.replace(/^["']|["']$/g, '').trim());
-
-      const rowObj = {};
-      headers.forEach((h, idx) => {
-        rowObj[h] = cleanValues[idx] || '';
-      });
-
-      importedOrders.push({
-        id: rowObj['Title'] || rowObj['Folio'] || `MSH-IMP-${Date.now()}-${i}`,
-        solicitante: rowObj['Solicitante'] || 'Importado SharePoint',
-        area: rowObj['Area'] || 'General',
-        estructuraNombre: rowObj['EstructuraNombre'] || rowObj['Estructura'] || 'Estructura Estándar',
-        cantidad: parseInt(rowObj['Cantidad'] || '1', 10),
-        prioridad: rowObj['Prioridad'] || 'Normal',
-        estado: rowObj['Estado'] || 'Programado',
-        horasEstimadas: parseFloat(rowObj['HorasEstimadas'] || '5.0'),
-        diaEntrega: rowObj['DiaEntrega'] || '',
-        turnoEntrega: rowObj['TurnoEntrega'] || '',
-        fechaRequerida: rowObj['FechaRequerida'] || '',
-        canalEntrada: 'SharePoint CSV Sync',
-        sketchupRef: rowObj['SketchupRef'] || '',
-        notas: rowObj['Notas'] || '',
-        progresoHoras: 0
-      });
+    const rows = SharePointBridge.parseCsvFallback(csvText);
+    if (!rows || rows.length === 0) {
+      throw new Error('El archivo CSV no contiene filas de datos válidas.');
     }
-
-    return importedOrders;
+    return rows.map((r, i) => ({
+      id: r['Title'] || r['Folio'] || `MSH-IMP-${Date.now()}-${i + 1}`,
+      solicitante: r['Solicitante'] || 'Importado SharePoint',
+      area: r['Area'] || 'General',
+      estructuraNombre: r['EstructuraNombre'] || r['Estructura'] || 'Estructura Estándar',
+      cantidad: parseInt(r['Cantidad'] || '1', 10) || 1,
+      prioridad: SharePointBridge.normalizePriority(r['Prioridad']),
+      estado: r['Estado'] || 'Pendiente',
+      horasEstimadas: parseFloat(r['HorasEstimadas'] || '5.0') || 5.0,
+      diaEntrega: r['DiaEntrega'] || '',
+      turnoEntrega: r['TurnoEntrega'] || '',
+      fechaRequerida: SharePointBridge.normalizeDate(r['FechaRequerida']) || '',
+      canalEntrada: 'SharePoint CSV Sync',
+      sketchupRef: r['SketchupRef'] || '',
+      notas: r['Notas'] || '',
+      progresoHoras: 0
+    }));
   }
 }
 
@@ -2217,8 +2554,8 @@ class OutlookSyncManager {
       const state = this.getState();
       const kwList = (state.keywords && state.keywords.length > 0) ? state.keywords : this.DEFAULT_KEYWORDS;
       const kwParam = encodeURIComponent(kwList.join(','));
-      const isLocal8080 = window.location.protocol === 'http:' && window.location.port === '8080';
-      const apiBase = isLocal8080 ? '' : 'http://localhost:8080';
+      const isSameOriginLocal = window.location.protocol === 'http:' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+      const apiBase = isSameOriginLocal ? '' : 'http://localhost:8080';
 
       const res = await fetch(`${apiBase}/api/scan-outlook?keyword=${kwParam}&limit=25`, { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -2695,8 +3032,8 @@ class OutlookSyncManager {
     }
 
     try {
-      const isLocal8080 = window.location.protocol === 'http:' && window.location.port === '8080';
-      const apiBase = isLocal8080 ? '' : 'http://localhost:8080';
+      const isSameOriginLocal = window.location.protocol === 'http:' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+      const apiBase = isSameOriginLocal ? '' : 'http://localhost:8080';
       const res = await fetch(`${apiBase}/api/send-reply`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

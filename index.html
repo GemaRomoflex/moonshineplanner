@@ -8,6 +8,8 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Lucide Icons CDN -->
   <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- SheetJS (xlsx) CDN para lectura de Excel .xlsx/.xls y CSV de SharePoint -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body class="bg-slate-100 text-slate-800 h-screen overflow-hidden flex">
@@ -259,6 +261,26 @@
     <section id="tab-solicitud" class="tab-content">
       <div class="max-w-3xl mx-auto">
         
+        <!-- Tarjeta de Acceso Rápido: Cargar archivo de SharePoint -->
+        <div class="mb-4 bg-gradient-to-r from-blue-900 to-indigo-950 rounded-2xl p-4 text-white shadow-md border border-blue-700/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div class="flex items-center space-x-3.5">
+            <div class="w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center text-xl shrink-0">
+              📊
+            </div>
+            <div>
+              <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                <span>¿Tienes pedidos descargados de SharePoint?</span>
+                <span class="text-[10px] bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Excel & CSV</span>
+              </h3>
+              <p class="text-xs text-blue-200 mt-0.5">Sube directamente tu archivo (.xlsx o .csv) para meter los pedidos a la cola de fabricación sin capturarlos uno por uno.</p>
+            </div>
+          </div>
+          <button type="button" onclick="openImportOrdersModal()" class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow transition flex items-center space-x-1.5 shrink-0 w-full sm:w-auto justify-center">
+            <i data-lucide="file-up" class="w-4 h-4"></i>
+            <span>Subir Archivo SharePoint</span>
+          </button>
+        </div>
+
         <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
           <div class="border-b border-slate-100 pb-4 mb-5 flex justify-between items-center">
             <h2 class="text-lg font-bold text-slate-900 flex items-center space-x-2">
@@ -551,6 +573,10 @@
         </div>
 
         <div class="flex items-center space-x-2">
+          <button onclick="openImportOrdersModal()" class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow transition flex items-center space-x-1.5" title="Subir pedidos descargados de SharePoint a la cola">
+            <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+            <span>Subir Excel / CSV</span>
+          </button>
           <button onclick="triggerAutoPlan()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow transition flex items-center space-x-1.5">
             <i data-lucide="zap" class="w-3.5 h-3.5"></i>
             <span>Actualizar Plan</span>
@@ -783,6 +809,10 @@
           </h2>
           <div class="flex items-center space-x-2 w-full sm:w-auto">
             <input type="text" id="orderSearchInput" onkeyup="filterOrdersTable()" placeholder="Buscar folio, área, estructura..." class="px-3 py-2 text-xs border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-64">
+            <button onclick="openImportOrdersModal()" class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-3 py-2 rounded-lg flex items-center space-x-1 shrink-0" title="Subir pedidos desde archivo Excel o CSV de SharePoint">
+              <i data-lucide="upload" class="w-4 h-4"></i>
+              <span>Importar Excel / CSV</span>
+            </button>
             <button onclick="SharePointBridge.exportToSharePointCsv()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-2 rounded-lg flex items-center space-x-1 shrink-0">
               <i data-lucide="download" class="w-4 h-4"></i>
               <span>Exportar Excel</span>
@@ -939,20 +969,22 @@
       </div>
 
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-4">
-        <h3 class="text-base font-bold text-slate-900 flex items-center space-x-2">
-          <i data-lucide="file-spreadsheet" class="w-5 h-5 text-emerald-600"></i>
-          <span>Importar / Exportar CSV (SharePoint)</span>
-        </h3>
+        <div>
+          <h3 class="text-base font-bold text-slate-900 flex items-center space-x-2">
+            <i data-lucide="file-spreadsheet" class="w-5 h-5 text-emerald-600"></i>
+            <span>Importar / Exportar SharePoint (Excel & CSV)</span>
+          </h3>
+          <p class="text-xs text-slate-500 mt-1">Sube archivos .xlsx, .xls o .csv descargados de listas de SharePoint para meter pedidos a la cola de fabricación.</p>
+        </div>
         <div class="flex items-center space-x-2">
+          <button onclick="openImportOrdersModal()" class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg flex items-center space-x-1.5 shadow transition">
+            <i data-lucide="upload" class="w-4 h-4"></i>
+            <span>Subir Archivo SharePoint (.xlsx/.csv)</span>
+          </button>
           <button onclick="SharePointBridge.exportToSharePointCsv()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg flex items-center space-x-1.5">
             <i data-lucide="download" class="w-4 h-4"></i>
             <span>Descargar CSV</span>
           </button>
-          <label class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg flex items-center space-x-1.5 cursor-pointer">
-            <i data-lucide="upload" class="w-4 h-4"></i>
-            <span>Cargar CSV</span>
-            <input type="file" id="csvFileInput" accept=".csv" onchange="handleImportCsv(event)" class="hidden">
-          </label>
           <input type="hidden" id="inputWebhookUrl" value="">
         </div>
       </div>
@@ -1538,6 +1570,176 @@ Asunto: URGENTE: 2 mesas de ensamble ergonómicas y 1 rack dinámico con perfil 
           </button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: SUBIR PEDIDOS DESDE SHAREPOINT (EXCEL / CSV) ================= -->
+  <div id="modalImportOrders" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-5">
+    <div class="bg-white rounded-3xl max-w-2xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+      
+      <!-- Encabezado del Modal -->
+      <div class="p-5 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-slate-900 to-blue-950 text-white shrink-0">
+        <div class="flex items-center space-x-3">
+          <div class="w-10 h-10 rounded-2xl bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-xl shrink-0">
+            📊
+          </div>
+          <div>
+            <h3 class="font-black text-base text-white tracking-tight flex items-center gap-2">
+              <span>Subir Pedidos desde SharePoint</span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">.xlsx / .csv</span>
+            </h3>
+            <p class="text-xs text-slate-300">Carga masiva directa para meter los pedidos a la cola de fabricación 24/7</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeImportOrdersModal()" class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Contenido desplazable -->
+      <div class="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
+        
+        <!-- Zona de Carga (Drag & Drop) -->
+        <div id="spDropZone" ondragover="handleSharePointDragOver(event)" ondragleave="handleSharePointDragLeave(event)" ondrop="handleSharePointDrop(event)" onclick="document.getElementById('spFileInput').click()" class="border-2 border-dashed border-slate-300 hover:border-blue-500 bg-slate-50 hover:bg-blue-50/50 rounded-2xl p-6 text-center cursor-pointer transition flex flex-col items-center justify-center space-y-2 group">
+          <input type="file" id="spFileInput" accept=".xlsx,.xls,.csv,.tsv,.txt" onchange="handleSharePointFileSelect(event)" class="hidden">
+          <div class="w-12 h-12 rounded-2xl bg-blue-100 group-hover:bg-blue-200 text-blue-600 flex items-center justify-center transition shadow-xs">
+            <i data-lucide="upload-cloud" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <p class="text-sm font-bold text-slate-800">Haz clic para seleccionar o arrastra tu archivo aquí</p>
+            <p class="text-xs text-slate-500 mt-0.5">Formatos compatibles: Microsoft Excel (<span class="font-semibold text-emerald-600">.xlsx, .xls</span>) y CSV (<span class="font-semibold text-blue-600">.csv</span>)</p>
+          </div>
+          <span class="inline-flex items-center text-[10px] font-bold text-slate-400 bg-white border border-slate-200 px-2.5 py-1 rounded-full uppercase tracking-wider">
+            Exportado directo de listas de SharePoint
+          </span>
+        </div>
+
+        <!-- Guía rápida / Tips -->
+        <div id="spGuideBox" class="bg-blue-50/80 border border-blue-200/80 rounded-2xl p-3.5 flex items-start space-x-3 text-slate-700">
+          <i data-lucide="info" class="w-4 h-4 text-blue-600 shrink-0 mt-0.5"></i>
+          <div class="text-[11px] leading-relaxed space-y-1">
+            <p class="font-bold text-blue-900">¿Cómo descargar el archivo desde SharePoint?</p>
+            <p>1. Ve a tu lista de SharePoint de pedidos &rarr; Haz clic arriba en <strong class="text-slate-900">Exportar &gt; Exportar a Excel</strong> (o Exportar a CSV).</p>
+            <p>2. Sube ese archivo aquí. El sistema detecta automáticamente columnas como: <span class="font-semibold">Folio, Solicitante, Área, Estructura, Cantidad, Prioridad y Fecha Requerida</span>.</p>
+          </div>
+        </div>
+
+        <!-- Panel de Estado de Lectura / Carga -->
+        <div id="spLoadingState" class="hidden p-6 text-center space-y-2">
+          <div class="w-8 h-8 border-3 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto"></div>
+          <p class="font-bold text-slate-700 text-xs">Analizando archivo de SharePoint y mapeando columnas...</p>
+        </div>
+
+        <!-- Panel de Vista Previa y Resumen (se muestra tras cargar el archivo) -->
+        <div id="spPreviewContainer" class="hidden space-y-4">
+          
+          <!-- Tarjeta de Resumen -->
+          <div class="bg-slate-900 text-white rounded-2xl p-4 shadow-sm space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+              <div class="flex items-center space-x-2">
+                <i data-lucide="file-check-2" class="w-4 h-4 text-emerald-400"></i>
+                <span id="spPreviewFileName" class="font-bold text-slate-200 truncate max-w-xs">archivo.xlsx</span>
+                <span id="spPreviewFileSize" class="text-[10px] text-slate-400 font-mono">0 KB</span>
+              </div>
+              <button type="button" onclick="resetImportModal()" class="text-xs text-red-400 hover:text-red-300 font-bold flex items-center space-x-1">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                <span>Cambiar archivo</span>
+              </button>
+            </div>
+
+            <!-- Métricas del archivo -->
+            <div class="grid grid-cols-3 gap-2 text-center">
+              <div class="bg-slate-800/80 p-2.5 rounded-xl border border-slate-700/60">
+                <span class="block text-[10px] uppercase font-bold text-slate-400 tracking-wider">Total Filas</span>
+                <span id="spStatTotal" class="text-lg font-black text-white">0</span>
+              </div>
+              <div class="bg-emerald-950/60 p-2.5 rounded-xl border border-emerald-500/30">
+                <span class="block text-[10px] uppercase font-bold text-emerald-400 tracking-wider">Nuevos a la Cola</span>
+                <span id="spStatNew" class="text-lg font-black text-emerald-300">0</span>
+              </div>
+              <div class="bg-amber-950/60 p-2.5 rounded-xl border border-amber-500/30">
+                <span class="block text-[10px] uppercase font-bold text-amber-400 tracking-wider">Ya Registrados</span>
+                <span id="spStatExisting" class="text-lg font-black text-amber-300">0</span>
+              </div>
+            </div>
+
+            <!-- Columnas detectadas -->
+            <div class="text-[11px] text-slate-300 flex items-center gap-1.5 flex-wrap pt-1">
+              <span class="font-bold text-slate-400">Columnas detectadas:</span>
+              <span id="spDetectedColumnsBadges" class="flex flex-wrap gap-1"></span>
+            </div>
+          </div>
+
+          <!-- Opciones de Inserción -->
+          <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-2.5">
+            <h4 class="font-bold text-slate-800 text-xs uppercase tracking-wider flex items-center space-x-1.5">
+              <i data-lucide="sliders" class="w-3.5 h-3.5 text-blue-600"></i>
+              <span>Opciones para meter a la cola</span>
+            </h4>
+            
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[10px] font-bold uppercase text-slate-600 mb-1">Estado de los Nuevos Pedidos</label>
+                <select id="spSelectStatus" class="w-full text-xs font-semibold p-2 border border-slate-300 rounded-xl bg-white outline-none focus:ring-2 focus:ring-blue-500">
+                  <option value="Pendiente" selected>Pendiente (Cola de Fabricación)</option>
+                  <option value="Programado">Programado (Plan de Turnos)</option>
+                </select>
+              </div>
+
+              <div class="flex flex-col justify-center space-y-1.5 pt-1 sm:pt-4">
+                <label class="flex items-center space-x-2 cursor-pointer select-none">
+                  <input type="checkbox" id="spCheckAutoSchedule" checked class="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500">
+                  <span class="text-xs font-semibold text-slate-700">Auto-secuenciar inmediatamente en turnos</span>
+                </label>
+                <label class="flex items-center space-x-2 cursor-pointer select-none">
+                  <input type="checkbox" id="spCheckUpdateExisting" checked class="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500">
+                  <span class="text-xs font-semibold text-slate-700">Actualizar pedidos existentes si cambiaron</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tabla de Vista Previa -->
+          <div class="border border-slate-200 rounded-2xl overflow-hidden bg-white">
+            <div class="bg-slate-100 px-3 py-2 border-b border-slate-200 flex justify-between items-center font-bold text-[11px] text-slate-700">
+              <span>Vista previa de pedidos (Primeras filas)</span>
+              <span id="spPreviewCountLabel" class="text-slate-500 font-normal">Mostrando 5 pedidos</span>
+            </div>
+            <div class="overflow-x-auto max-h-56">
+              <table class="w-full text-left text-xs border-collapse">
+                <thead class="bg-slate-50 text-slate-600 border-b border-slate-200 font-bold sticky top-0 uppercase text-[10px]">
+                  <tr>
+                    <th class="py-2 px-2.5">Folio</th>
+                    <th class="py-2 px-2.5">Solicitante</th>
+                    <th class="py-2 px-2.5">Área</th>
+                    <th class="py-2 px-2.5">Estructura</th>
+                    <th class="py-2 px-2 text-center">Cant.</th>
+                    <th class="py-2 px-2 text-center">Prioridad</th>
+                    <th class="py-2 px-2.5">Fecha Req.</th>
+                    <th class="py-2 px-2 text-center">Tipo</th>
+                  </tr>
+                </thead>
+                <tbody id="spPreviewTableBody" class="divide-y divide-slate-100">
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+
+      <!-- Pie del Modal -->
+      <div class="p-4 border-t border-slate-100 flex items-center justify-between bg-slate-50 shrink-0">
+        <button type="button" onclick="closeImportOrdersModal()" class="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-200 rounded-xl transition">
+          Cancelar
+        </button>
+        <button type="button" id="spBtnSubmit" onclick="executeImportOrdersToQueue()" disabled class="bg-slate-400 text-white text-xs font-bold px-5 py-2.5 rounded-xl shadow transition flex items-center space-x-2 cursor-not-allowed">
+          <i data-lucide="play" class="w-4 h-4"></i>
+          <span id="spBtnSubmitText">Selecciona un archivo primero</span>
+        </button>
+      </div>
+
     </div>
   </div>
 
@@ -3492,27 +3694,218 @@ Asunto: URGENTE: 2 mesas de ensamble ergonómicas y 1 rack dinámico con perfil 
       window.location.href = `mailto:${settings.notificationEmail}?subject=${subject}&body=${body}`;
     }
 
+    // ==========================================
+    // CONTROLADORES DE IMPORTACIÓN DE SHAREPOINT (EXCEL / CSV)
+    // ==========================================
+    let currentParsedSharePointData = null;
+
+    function openImportOrdersModal() {
+      resetImportModal();
+      openModal('modalImportOrders');
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    function closeImportOrdersModal() {
+      closeModal('modalImportOrders');
+    }
+
+    function resetImportModal() {
+      currentParsedSharePointData = null;
+      const fileInput = document.getElementById('spFileInput');
+      if (fileInput) fileInput.value = '';
+      const preview = document.getElementById('spPreviewContainer');
+      if (preview) preview.classList.add('hidden');
+      const dropZone = document.getElementById('spDropZone');
+      if (dropZone) dropZone.classList.remove('hidden');
+      const guideBox = document.getElementById('spGuideBox');
+      if (guideBox) guideBox.classList.remove('hidden');
+      const loading = document.getElementById('spLoadingState');
+      if (loading) loading.classList.add('hidden');
+      const submitBtn = document.getElementById('spBtnSubmit');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.className = 'bg-slate-400 text-white text-xs font-bold px-5 py-2.5 rounded-xl shadow transition flex items-center space-x-2 cursor-not-allowed';
+        const txt = document.getElementById('spBtnSubmitText');
+        if (txt) txt.textContent = 'Selecciona un archivo primero';
+      }
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    function handleSharePointDragOver(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      const dropZone = document.getElementById('spDropZone');
+      if (dropZone) dropZone.classList.add('border-blue-600', 'bg-blue-100/60');
+    }
+
+    function handleSharePointDragLeave(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      const dropZone = document.getElementById('spDropZone');
+      if (dropZone) dropZone.classList.remove('border-blue-600', 'bg-blue-100/60');
+    }
+
+    function handleSharePointDrop(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      const dropZone = document.getElementById('spDropZone');
+      if (dropZone) dropZone.classList.remove('border-blue-600', 'bg-blue-100/60');
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        processSharePointFile(e.dataTransfer.files[0]);
+      }
+    }
+
+    function handleSharePointFileSelect(e) {
+      if (e.target.files && e.target.files.length > 0) {
+        processSharePointFile(e.target.files[0]);
+      }
+    }
+
+    async function processSharePointFile(file) {
+      if (!file) return;
+      const loading = document.getElementById('spLoadingState');
+      const dropZone = document.getElementById('spDropZone');
+      const guideBox = document.getElementById('spGuideBox');
+      const preview = document.getElementById('spPreviewContainer');
+
+      if (loading) loading.classList.remove('hidden');
+      if (dropZone) dropZone.classList.add('hidden');
+      if (guideBox) guideBox.classList.add('hidden');
+      if (preview) preview.classList.add('hidden');
+
+      try {
+        const parsed = await SharePointBridge.parseFile(file);
+        currentParsedSharePointData = parsed;
+        renderImportPreview(parsed);
+      } catch (err) {
+        if (loading) loading.classList.add('hidden');
+        if (dropZone) dropZone.classList.remove('hidden');
+        if (guideBox) guideBox.classList.remove('hidden');
+        showToast(`Error al procesar archivo: ${err.message}`, 'error');
+      }
+    }
+
+    function renderImportPreview(data) {
+      const loading = document.getElementById('spLoadingState');
+      const preview = document.getElementById('spPreviewContainer');
+      if (loading) loading.classList.add('hidden');
+      if (preview) preview.classList.remove('hidden');
+
+      document.getElementById('spPreviewFileName').textContent = data.fileName;
+      const kb = Math.max(1, Math.round(data.fileSize / 1024));
+      document.getElementById('spPreviewFileSize').textContent = `${kb} KB`;
+      document.getElementById('spStatTotal').textContent = data.totalRows;
+      document.getElementById('spStatNew').textContent = data.newCount;
+      document.getElementById('spStatExisting').textContent = data.existingCount;
+
+      const badgesContainer = document.getElementById('spDetectedColumnsBadges');
+      if (badgesContainer) {
+        badgesContainer.innerHTML = '';
+        const fields = Object.entries(data.colMap);
+        if (fields.length > 0) {
+          fields.forEach(([field, colName]) => {
+            const span = document.createElement('span');
+            span.className = 'bg-slate-800 text-slate-200 border border-slate-700 px-2 py-0.5 rounded-md text-[10px]';
+            span.textContent = `${field}: "${colName}"`;
+            badgesContainer.appendChild(span);
+          });
+        } else {
+          badgesContainer.innerHTML = '<span class="text-amber-400">Mapeo estándar activado</span>';
+        }
+      }
+
+      const tbody = document.getElementById('spPreviewTableBody');
+      if (tbody) {
+        tbody.innerHTML = '';
+        const rowsToShow = data.orders.slice(0, 8);
+        document.getElementById('spPreviewCountLabel').textContent = `Mostrando ${rowsToShow.length} de ${data.totalRows} pedidos`;
+
+        rowsToShow.forEach(o => {
+          const tr = document.createElement('tr');
+          tr.className = 'hover:bg-slate-50 transition border-b border-slate-100';
+
+          const priorityBadge = o.prioridad === 'Crítica' ? 'bg-red-100 text-red-700' :
+            (o.prioridad === 'Alta' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-700');
+
+          const typeBadge = o.isExisting ?
+            '<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100 text-amber-800 border border-amber-200">Existente</span>' :
+            '<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">Nuevo &rarr; Cola</span>';
+
+          tr.innerHTML = `
+            <td class="py-2 px-2.5 font-mono font-bold text-blue-600">${o.id}</td>
+            <td class="py-2 px-2.5 font-semibold text-slate-800 truncate max-w-[120px]">${o.solicitante}</td>
+            <td class="py-2 px-2.5 text-slate-600">${o.area}</td>
+            <td class="py-2 px-2.5 font-medium text-slate-900 truncate max-w-[180px]">${o.estructuraNombre}</td>
+            <td class="py-2 px-2 text-center font-bold">${o.cantidad}</td>
+            <td class="py-2 px-2 text-center">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${priorityBadge}">${o.prioridad}</span>
+            </td>
+            <td class="py-2 px-2.5 font-mono text-slate-600">${o.fechaRequerida || 'Sin fecha'}</td>
+            <td class="py-2 px-2 text-center">${typeBadge}</td>
+          `;
+          tbody.appendChild(tr);
+        });
+      }
+
+      const submitBtn = document.getElementById('spBtnSubmit');
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.className = 'bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-5 py-2.5 rounded-xl shadow transition flex items-center space-x-2 cursor-pointer';
+        const txt = document.getElementById('spBtnSubmitText');
+        if (txt) {
+          txt.textContent = `🚀 Meter ${data.totalRows} Pedidos a la Cola`;
+        }
+      }
+
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    function executeImportOrdersToQueue() {
+      if (!currentParsedSharePointData || !currentParsedSharePointData.orders) {
+        showToast('No hay datos válidos para procesar.', 'error');
+        return;
+      }
+
+      const defaultStatus = document.getElementById('spSelectStatus').value || 'Pendiente';
+      const autoSchedule = document.getElementById('spCheckAutoSchedule').checked;
+      const updateExisting = document.getElementById('spCheckUpdateExisting').checked;
+
+      const submitBtn = document.getElementById('spBtnSubmit');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<div class="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div><span>Metindolos a la cola...</span>';
+      }
+
+      setTimeout(() => {
+        try {
+          const result = SharePointBridge.commitOrdersToQueue(currentParsedSharePointData.orders, {
+            defaultStatus,
+            autoSchedule,
+            updateExisting
+          });
+
+          closeImportOrdersModal();
+          showToast(`¡Éxito! Se procesaron ${result.total} pedidos (${result.newCount} nuevos en la cola, ${result.updatedCount} actualizados).`, 'success');
+
+          // Llevar al usuario a la vista de planificación
+          switchTab('tab-planificador');
+        } catch (err) {
+          showToast(`Error al guardar en la cola: ${err.message}`, 'error');
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = '<i data-lucide="play" class="w-4 h-4"></i><span>Intentar de nuevo</span>';
+            if (typeof lucide !== 'undefined') lucide.createIcons();
+          }
+        }
+      }, 200);
+    }
+
     // Importar CSV
     function handleImportCsv(e) {
       const file = e.target.files[0];
       if (!file) return;
-
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        try {
-          const imported = SharePointBridge.parseSharePointCsv(event.target.result);
-          const current = MoonshineStore.getOrders();
-          MoonshineStore.saveOrders([...imported, ...current]);
-          SchedulingEngine.runAutoSchedule();
-          renderOrdersTable();
-          renderWeeklyGrid();
-          updateKPIs();
-          showToast(`Se importaron ${imported.length} pedidos desde SharePoint.`, 'success');
-        } catch (err) {
-          showToast(`Error al procesar CSV: ${err.message}`, 'error');
-        }
-      };
-      reader.readAsText(file);
+      processSharePointFile(file);
+      openModal('modalImportOrders');
     }
 
     function saveWebhookUrl() {

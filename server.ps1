@@ -5,8 +5,6 @@
 # ====================================================================
 
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$port = 8080
-$prefix = "http://localhost:$port/"
 $baseDir = $PSScriptRoot
 if (-not $baseDir) {
     if ($MyInvocation.MyCommand.Path) {
@@ -22,14 +20,42 @@ $localIp = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
     Where-Object { $_.InterfaceAlias -notlike "*Loopback*" -and $_.IPAddress -notlike "169.254*" } | 
     Select-Object -First 1).IPAddress
 if (-not $localIp) { $localIp = "localhost" }
+
+# Puertos candidatos a probar en caso de que 8080 esté ocupado
+$portsToTry = @(8080, 8081, 8082, 8083, 8085, 8090)
+$listener = $null
+$port = 8080
+
+foreach ($p in $portsToTry) {
+    try {
+        $testListener = New-Object System.Net.HttpListener
+        $testListener.Prefixes.Add("http://localhost:$p/")
+        $testListener.Prefixes.Add("http://127.0.0.1:$p/")
+        $testListener.Start()
+        $listener = $testListener
+        $port = $p
+        break
+    } catch {
+        if ($testListener) {
+            try { $testListener.Close() } catch {}
+        }
+    }
+}
+
+$prefix = "http://localhost:$port/"
 $networkUrl = "http://${localIp}:${port}/"
 
 Write-Host "========================================================" -ForegroundColor Cyan
 Write-Host "   Moonshine Flow Manager - Servidor Local Axiom 24/7   " -ForegroundColor Green
 Write-Host "========================================================" -ForegroundColor Cyan
-Write-Host "Acceso Local:         $prefix" -ForegroundColor Yellow
-Write-Host "Enlace para tu Jefe:  $networkUrl" -ForegroundColor Magenta
-Write-Host "Para detener el servidor presiona Ctrl + C" -ForegroundColor Gray
+if ($listener) {
+    Write-Host "Acceso Local:         $prefix" -ForegroundColor Yellow
+    Write-Host "Enlace para tu Jefe:  $networkUrl" -ForegroundColor Magenta
+    Write-Host "Para detener el servidor presiona Ctrl + C" -ForegroundColor Gray
+} else {
+    Write-Host "[AVISO] No se pudo vincular ningun puerto HTTP local." -ForegroundColor Red
+    Write-Host "Se abrira Moonshine en modo directo desde index.html..." -ForegroundColor Yellow
+}
 Write-Host "========================================================" -ForegroundColor Cyan
 
 # Función para escanear Outlook de forma segura con timeout y múltiples palabras clave
@@ -233,13 +259,19 @@ function Get-OutlookMoonshineEmails {
     return $out
 }
 
-$listener = New-Object System.Net.HttpListener
-$listener.Prefixes.Add($prefix)
-$listener.Prefixes.Add("http://127.0.0.1:$port/")
+if (-not $listener) {
+    Write-Host "[INFO] Abriendo aplicacion de manera directa en el navegador..." -ForegroundColor Yellow
+    $directHtml = Join-Path $baseDir "index.html"
+    if (Test-Path $directHtml) {
+        Start-Process $directHtml -ErrorAction SilentlyContinue
+    }
+    Write-Host "Presiona cualquier tecla para salir..." -ForegroundColor Gray
+    $null = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
+    exit 0
+}
 
 try {
-    $listener.Start()
-    Write-Host "Servidor HTTP iniciado exitosamente." -ForegroundColor Green
+    Write-Host "Servidor HTTP iniciado exitosamente en puerto $port." -ForegroundColor Green
     
     # Abrir navegador automáticamente solo si no se inició en modo silencioso (-Silent)
     if ($args -notcontains "-Silent") {
