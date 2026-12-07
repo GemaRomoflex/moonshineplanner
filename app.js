@@ -738,7 +738,11 @@ class MoonshineStore {
 
   static addTechnician(tech) {
     const techs = this.getTechnicians();
-    const nextNum = (techs.length + 1).toString().padStart(3, '0');
+    const maxNum = techs.reduce((max, t) => {
+      const m = String(t.id || '').match(/^TEC-(\d+)$/i);
+      return m ? Math.max(max, parseInt(m[1], 10)) : max;
+    }, 0);
+    const nextNum = String(maxNum + 1).padStart(3, '0');
     const newTech = {
       id: tech.id || `TEC-${nextNum}`,
       name: (tech.name || 'Nuevo Técnico').trim(),
@@ -771,8 +775,48 @@ class MoonshineStore {
     const techs = this.getTechnicians();
     const idx = techs.findIndex(t => t.id === id);
     if (idx !== -1) {
-      techs[idx] = { ...techs[idx], ...data };
+      const prevShift = parseInt(techs[idx].turnoBase, 10) || 1;
+      const updated = { ...techs[idx], ...data };
+      if (data.turnoBase !== undefined) {
+        updated.turnoBase = parseInt(data.turnoBase, 10) || prevShift;
+      }
+      if (data.metaHorasTurno !== undefined) {
+        updated.metaHorasTurno = parseFloat(data.metaHorasTurno) || 7.5;
+      }
+      techs[idx] = updated;
       this.saveTechnicians(techs);
+
+      // Si cambió de turno base, moverlo automáticamente en el calendario semanal conservando sus descansos
+      if (updated.turnoBase !== prevShift) {
+        const schedule = this.getRosterSchedule();
+        DAYS_OF_WEEK.forEach(day => {
+          if (!schedule[day]) schedule[day] = {};
+          let wasOff = false;
+          SHIFTS_DEF.forEach(shift => {
+            const slot = schedule[day][shift.id];
+            if (!slot) return;
+            if (Array.isArray(slot.off) && slot.off.includes(id)) {
+              wasOff = true;
+              slot.off = slot.off.filter(tid => tid !== id);
+            }
+            if (Array.isArray(slot.working)) {
+              slot.working = slot.working.filter(tid => tid !== id);
+            }
+          });
+          if (!schedule[day][updated.turnoBase]) {
+            schedule[day][updated.turnoBase] = { working: [], off: [] };
+          }
+          const targetSlot = schedule[day][updated.turnoBase];
+          if (!Array.isArray(targetSlot.working)) targetSlot.working = [];
+          if (!Array.isArray(targetSlot.off)) targetSlot.off = [];
+          if (wasOff) {
+            if (!targetSlot.off.includes(id)) targetSlot.off.push(id);
+          } else {
+            if (!targetSlot.working.includes(id)) targetSlot.working.push(id);
+          }
+        });
+        this.saveRosterSchedule(schedule);
+      }
     }
   }
 
@@ -1084,26 +1128,47 @@ class SchedulingEngine {
     mondayStart.setDate(now.getDate() + diffToMonday);
     mondayStart.setHours(0, 0, 0, 0);
 
-    // Calcular capacidad semanal real según el roster para nunca dejar pedidos sin fecha
+    // Función auxiliar para resolver técnicos activos y horas reales de un turno
+    const resolveSlotTechs = (day, shiftId) => {
+      const slotData = rosterSchedule[day] && rosterSchedule[day][shiftId];
+      let workingIds = [];
+      let offIds = [];
+      if (slotData) {
+        if (Array.isArray(slotData)) {
+          workingIds = slotData;
+        } else if (Array.isArray(slotData.working)) {
+          workingIds = slotData.working;
+          offIds = slotData.off || [];
+        } else if (typeof slotData === 'number') {
+          workingIds = technicians.filter(t => t.turnoBase === shiftId).slice(0, slotData).map(t => t.id);
+        }
+      } else {
+        workingIds = technicians.filter(t => t.turnoBase === shiftId).map(t => t.id);
+      }
+      // Filtrar IDs eliminados/inexistentes
+      workingIds = workingIds.filter(id => techMap.has(id));
+      offIds = offIds.filter(id => techMap.has(id));
+      const baseHours = workingIds.reduce((sum, id) => {
+        const t = techMap.get(id);
+        const hrs = (t && parseFloat(t.metaHorasTurno) > 0) ? parseFloat(t.metaHorasTurno) : effectiveHoursPerTech;
+        return sum + hrs;
+      }, 0);
+      return { workingIds, offIds, baseHours };
+    };
+
+    // Calcular capacidad semanal real según el roster (respetando turnos con 0 operadores y metas individuales)
     let nominalWeeklyCapacity = 0;
     DAYS_OF_WEEK.forEach(day => {
       SHIFTS_DEF.forEach(shift => {
-        const slotData = rosterSchedule[day] && rosterSchedule[day][shift.id];
-        let count = 1;
-        if (slotData) {
-          if (Array.isArray(slotData)) count = Math.max(1, slotData.length);
-          else if (Array.isArray(slotData.working)) count = Math.max(1, slotData.working.length);
-          else if (typeof slotData === 'number') count = Math.max(1, slotData);
-        } else {
-          count = Math.max(1, technicians.filter(t => t.turnoBase === shift.id).length);
-        }
-        nominalWeeklyCapacity += count * effectiveHoursPerTech;
+        const { baseHours } = resolveSlotTechs(day, shift.id);
+        nominalWeeklyCapacity += baseHours;
       });
     });
-    nominalWeeklyCapacity = Math.max(40, nominalWeeklyCapacity);
 
     // Proyectar horizonte continuo suficiente para cubrir el 100% del backlog (mínimo 2 semanas, hasta 52)
-    const weeksNeeded = Math.max(2, Math.min(52, Math.ceil(totalBacklogHours / nominalWeeklyCapacity) + 2));
+    const weeksNeeded = nominalWeeklyCapacity > 0
+      ? Math.max(2, Math.min(52, Math.ceil(totalBacklogHours / nominalWeeklyCapacity) + 2))
+      : 2;
     const scheduleGrid = [];
 
     for (let w = 0; w < weeksNeeded; w++) {
@@ -1114,28 +1179,15 @@ class SchedulingEngine {
         const dateShortStr = slotDate.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
 
         SHIFTS_DEF.forEach(shift => {
-          const slotData = rosterSchedule[day] && rosterSchedule[day][shift.id];
-          let workingIds = [];
-          let offIds = [];
-          if (slotData) {
-            if (Array.isArray(slotData)) workingIds = slotData;
-            else if (Array.isArray(slotData.working)) {
-              workingIds = slotData.working;
-              offIds = slotData.off || [];
-            } else if (typeof slotData === 'number') {
-              workingIds = technicians.filter(t => t.turnoBase === shift.id).slice(0, slotData).map(t => t.id);
-            }
-          } else {
-            workingIds = technicians.filter(t => t.turnoBase === shift.id).map(t => t.id);
-          }
+          const { workingIds, offIds, baseHours } = resolveSlotTechs(day, shift.id);
 
           // Horas extra registradas para este día/fecha y turno
           const shiftOvertimeHours = overtimeList
             .filter(ot => (ot.dateStr === dateIso || ot.dayName === day) && (workingIds.includes(ot.techId)))
             .reduce((sum, ot) => sum + (parseFloat(ot.hours) || 0), 0);
 
-          const techsCount = Math.max(1, workingIds.length);
-          const totalCapacityHours = parseFloat(((techsCount * effectiveHoursPerTech) + shiftOvertimeHours).toFixed(1));
+          const techsCount = workingIds.length;
+          const totalCapacityHours = parseFloat((baseHours + shiftOvertimeHours).toFixed(1));
           const workingNames = workingIds.map(id => techMap.get(id)?.name || id);
           const offNames = offIds.map(id => techMap.get(id)?.name || id);
           const isPast = (dateIso < todayIso) || (dateIso === todayIso && shift.id < currentShiftId);

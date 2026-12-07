@@ -2267,14 +2267,18 @@ Asunto: URGENTE: 2 mesas de ensamble ergonómicas y 1 rack dinámico con perfil 
         const daySlots = weekSlots.filter(s => s.dayName === dayName);
 
         const shiftsHtml = daySlots.map(slot => {
-          const capPercent = Math.min(100, Math.round((slot.allocatedHours / slot.totalCapacityHours) * 100));
-          const isFull = capPercent >= 95;
+          const capPercent = slot.totalCapacityHours > 0
+            ? Math.min(100, Math.round((slot.allocatedHours / slot.totalCapacityHours) * 100))
+            : 0;
+          const isFull = slot.totalCapacityHours > 0 && capPercent >= 95;
           const shiftBadgeClass = slot.shiftId === 1 ? 'badge-shift-1' : (slot.shiftId === 2 ? 'badge-shift-2' : 'badge-shift-3');
 
           const itemsHtml = slot.items.length === 0 
             ? (slot.isPast
                 ? `<p class="text-[11px] text-slate-400 italic py-2 text-center">Turno concluido</p>`
-                : `<p class="text-[11px] text-slate-400 italic py-2 text-center">Sin asignación (Capacidad Libre)</p>`)
+                : (slot.techsCount === 0
+                    ? `<p class="text-[11px] text-slate-400 italic py-2 text-center">Sin operadores asignados (0h)</p>`
+                    : `<p class="text-[11px] text-slate-400 italic py-2 text-center">Sin asignación (Capacidad Libre)</p>`))
             : slot.items.map(item => {
                 let pBorder = 'border-l-4 border-blue-500';
                 if (item.prioridad === 'Crítica') pBorder = 'border-l-4 border-red-500 bg-red-50/70';
@@ -3488,29 +3492,30 @@ Asunto: URGENTE: 2 mesas de ensamble ergonómicas y 1 rack dinámico con perfil 
       if (window.lucide) lucide.createIcons();
     }
 
-    function toggleTechDay(day, shiftId, techId) {
-      MoonshineStore.toggleTechDayStatus(day, shiftId, techId);
-      SchedulingEngine.runAutoSchedule();
+    function refreshAllAfterRosterChange() {
       renderRosterCalendar();
       renderTechniciansManagement();
       renderRosterMatrix();
       renderWeeklyGrid();
+      renderOrdersTable();
+      renderDeliveryStatusPlan();
       renderTallerFloor();
+      if (typeof renderTechniciansEfficiency === 'function') renderTechniciansEfficiency();
       updateKPIs();
       updateEmailPreview();
+    }
+
+    function toggleTechDay(day, shiftId, techId) {
+      MoonshineStore.toggleTechDayStatus(day, shiftId, techId);
+      SchedulingEngine.runAutoSchedule();
+      refreshAllAfterRosterChange();
       showToast('Horario y capacidad recalculados exitosamente.', 'info');
     }
 
     function addTechToShift(day, shiftId, techId) {
       MoonshineStore.addTechToShift(day, shiftId, techId);
       SchedulingEngine.runAutoSchedule();
-      renderRosterCalendar();
-      renderTechniciansManagement();
-      renderRosterMatrix();
-      renderWeeklyGrid();
-      renderTallerFloor();
-      updateKPIs();
-      updateEmailPreview();
+      refreshAllAfterRosterChange();
       showToast('Técnico asignado al turno.', 'success');
     }
 
@@ -3518,13 +3523,7 @@ Asunto: URGENTE: 2 mesas de ensamble ergonómicas y 1 rack dinámico con perfil 
       if (confirm('¿Deseas restablecer el rol semanal de descansos al esquema inicial 24/7?')) {
         MoonshineStore.resetRosterToDefault();
         SchedulingEngine.runAutoSchedule();
-        renderRosterCalendar();
-        renderTechniciansManagement();
-        renderRosterMatrix();
-        renderWeeklyGrid();
-        renderTallerFloor();
-        updateKPIs();
-        updateEmailPreview();
+        refreshAllAfterRosterChange();
         showToast('Rol de descansos restablecido a los valores predeterminados.', 'info');
       }
     }
@@ -3542,13 +3541,7 @@ Asunto: URGENTE: 2 mesas de ensamble ergonómicas y 1 rack dinámico con perfil 
 
       const newTech = MoonshineStore.addTechnician({ name, turnoBase, id: id || undefined, rol, especialidad, metaHorasTurno });
       SchedulingEngine.runAutoSchedule();
-      renderTechniciansManagement();
-      renderRosterCalendar();
-      renderRosterMatrix();
-      renderWeeklyGrid();
-      renderTallerFloor();
-      updateKPIs();
-      updateEmailPreview();
+      refreshAllAfterRosterChange();
 
       closeModal('modalAddTechnician');
       document.getElementById('addTechnicianForm').reset();
@@ -3582,16 +3575,10 @@ Asunto: URGENTE: 2 mesas de ensamble ergonómicas y 1 rack dinámico con perfil 
 
       MoonshineStore.updateTechnician(id, { name, turnoBase, rol, especialidad, metaHorasTurno });
       SchedulingEngine.runAutoSchedule();
-      renderTechniciansManagement();
-      renderRosterCalendar();
-      renderRosterMatrix();
-      renderWeeklyGrid();
-      renderTallerFloor();
-      updateKPIs();
-      updateEmailPreview();
+      refreshAllAfterRosterChange();
 
       closeModal('modalEditTechnician');
-      showToast(`Datos del técnico actualizados correctamente.`, 'success');
+      showToast(`Datos del técnico actualizados y plan recalculado.`, 'success');
     }
 
     function handleDeleteTechnician(techId) {
@@ -3602,13 +3589,7 @@ Asunto: URGENTE: 2 mesas de ensamble ergonómicas y 1 rack dinámico con perfil 
       if (confirm(`¿Estás seguro de que deseas eliminar al técnico "${t.name}" (${t.id}) de la plantilla y del rol de turnos?`)) {
         MoonshineStore.deleteTechnician(techId);
         SchedulingEngine.runAutoSchedule();
-        renderTechniciansManagement();
-        renderRosterCalendar();
-        renderRosterMatrix();
-        renderWeeklyGrid();
-        renderTallerFloor();
-        updateKPIs();
-        updateEmailPreview();
+        refreshAllAfterRosterChange();
         showToast(`Técnico "${t.name}" removido de la plantilla.`, 'info');
       }
     }
