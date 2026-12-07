@@ -2272,7 +2272,9 @@ Asunto: URGENTE: 2 mesas de ensamble ergonómicas y 1 rack dinámico con perfil 
           const shiftBadgeClass = slot.shiftId === 1 ? 'badge-shift-1' : (slot.shiftId === 2 ? 'badge-shift-2' : 'badge-shift-3');
 
           const itemsHtml = slot.items.length === 0 
-            ? `<p class="text-[11px] text-slate-400 italic py-2 text-center">Sin asignación (Capacidad Libre)</p>`
+            ? (slot.isPast
+                ? `<p class="text-[11px] text-slate-400 italic py-2 text-center">Turno concluido</p>`
+                : `<p class="text-[11px] text-slate-400 italic py-2 text-center">Sin asignación (Capacidad Libre)</p>`)
             : slot.items.map(item => {
                 let pBorder = 'border-l-4 border-blue-500';
                 if (item.prioridad === 'Crítica') pBorder = 'border-l-4 border-red-500 bg-red-50/70';
@@ -2314,7 +2316,7 @@ Asunto: URGENTE: 2 mesas de ensamble ergonómicas y 1 rack dinámico con perfil 
               }).join('');
 
           return `
-            <div class="bg-white rounded-xl border border-slate-200 p-2.5 shadow-2xs">
+            <div class="${slot.isPast ? 'bg-slate-50/80 opacity-65' : 'bg-white'} rounded-xl border border-slate-200 p-2.5 shadow-2xs">
               <div class="flex justify-between items-center mb-1">
                 <span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${shiftBadgeClass}">
                   ${slot.shiftLabel}
@@ -2353,11 +2355,18 @@ Asunto: URGENTE: 2 mesas de ensamble ergonómicas y 1 rack dinámico con perfil 
           `;
         }).join('');
 
+        const daySample = daySlots[0];
+        const isTodayCol = daySample && daySample.isToday;
+        const dateLabel = daySample && daySample.dateShortStr ? daySample.dateShortStr : 'Turnos 1, 2 y 3';
+
         return `
-          <div class="bg-slate-50 rounded-2xl border border-slate-200 p-2.5 flex flex-col space-y-2.5">
-            <div class="text-center pb-2 border-b border-slate-200">
-              <h4 class="font-black text-sm text-slate-800">${dayName}</h4>
-              <p class="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">Turnos 1, 2 y 3</p>
+          <div class="${isTodayCol ? 'bg-blue-50/70 border-blue-300 ring-1 ring-blue-200' : 'bg-slate-50 border-slate-200'} rounded-2xl border p-2.5 flex flex-col space-y-2.5">
+            <div class="text-center pb-2 border-b ${isTodayCol ? 'border-blue-200' : 'border-slate-200'}">
+              <h4 class="font-black text-sm ${isTodayCol ? 'text-blue-900' : 'text-slate-800'} flex items-center justify-center gap-1.5">
+                <span>${dayName}</span>
+                ${isTodayCol ? '<span class="text-[9px] font-black uppercase bg-blue-600 text-white px-1.5 py-0.5 rounded-full">HOY</span>' : ''}
+              </h4>
+              <p class="text-[10px] ${isTodayCol ? 'text-blue-600 font-bold' : 'text-slate-400 font-semibold'} uppercase tracking-wider">${dateLabel}</p>
             </div>
             ${shiftsHtml}
           </div>
@@ -2378,6 +2387,7 @@ Asunto: URGENTE: 2 mesas de ensamble ergonómicas y 1 rack dinámico con perfil 
       let totalAllocated = 0;
       if (plan && plan.grid) {
         plan.grid.forEach(s => {
+          if (s.isPast) return;
           totalCapacity += (s.totalCapacityHours || 0);
           totalAllocated += (s.allocatedHours || 0);
         });

@@ -607,112 +607,31 @@ function getDefaultRoster() {
   return roster;
 }
 
-// Pedidos iniciales de muestra para demostrar la secuenciación
-function getDefaultOrders() {
-  const now = new Date();
-  const formatIsoDate = (offsetDays) => {
-    const d = new Date(now);
-    d.setDate(d.getDate() + offsetDays);
-    return d.toISOString().split('T')[0];
-  };
+// Pedidos iniciales (vacío: sin pedidos de prueba precargados)
+const SAMPLE_DEMO_ORDER_IDS = new Set([
+  'MSH-2026-001',
+  'MSH-2026-002',
+  'MSH-2026-003',
+  'MSH-2026-004',
+  'MSH-2026-005'
+]);
 
-  return [
-    {
-      id: 'MSH-2026-001',
-      solicitante: 'Carlos Mendoza',
-      area: 'Línea SMT 02',
-      estructuraId: 'EST-002',
-      estructuraNombre: 'Rack Dinámico FIFO por Gravedad (4 Niveles)',
-      cantidad: 1,
-      horasEstimadas: 7.0,
-      prioridad: 'Crítica', // Línea parada
-      estado: 'En Fabricación',
-      fechaSolicitud: formatIsoDate(-1),
-      fechaRequerida: formatIsoDate(1),
-      canalEntrada: 'WhatsApp (Urgencia)',
-      sketchupRef: 'MSH-SKP-RACK-FIFO-02',
-      notas: 'Urgente para arranque de nuevo lote automotriz el jueves.',
-      progresoHoras: 4.5,
-      turnoAsignado: 1,
-      diaAsignado: 'Lunes'
-    },
-    {
-      id: 'MSH-2026-002',
-      solicitante: 'Mariana Silva',
-      area: 'Ensamble Backend B',
-      estructuraId: 'EST-003',
-      estructuraNombre: 'Estación de Trabajo / Mesa de Ensamble Ergonómica',
-      cantidad: 2,
-      horasEstimadas: 17.0, // 2 * 8.5
-      prioridad: 'Alta',
-      estado: 'Programado',
-      fechaSolicitud: formatIsoDate(0),
-      fechaRequerida: formatIsoDate(3),
-      canalEntrada: 'Portal Web Moonshine',
-      sketchupRef: 'MSH-SKP-WS-ERG-01',
-      notas: 'Incluir toma de aire comprimido dual y repisa para escáner.',
-      progresoHoras: 0,
-      turnoAsignado: null,
-      diaAsignado: null
-    },
-    {
-      id: 'MSH-2026-003',
-      solicitante: 'Jorge Trejo',
-      area: 'Almacén Central',
-      estructuraId: 'EST-001',
-      estructuraNombre: 'Carro de Transporte ESD (Kitting)',
-      cantidad: 3,
-      horasEstimadas: 13.5, // 3 * 4.5
-      prioridad: 'Normal',
-      estado: 'Programado',
-      fechaSolicitud: formatIsoDate(0),
-      fechaRequerida: formatIsoDate(5),
-      canalEntrada: 'Correo Outlook',
-      sketchupRef: 'MSH-SKP-CART-ESD-01',
-      notas: 'Color azul ESD con conectores a tierra.',
-      progresoHoras: 0,
-      turnoAsignado: null,
-      diaAsignado: null
-    },
-    {
-      id: 'MSH-2026-004',
-      solicitante: 'Valeria Rocha',
-      area: 'Calidad NPI',
-      estructuraId: 'EST-005',
-      estructuraNombre: 'Dispositivo Poka-Yoke / Fixture Mecánico',
-      cantidad: 1,
-      horasEstimadas: 5.5,
-      prioridad: 'Alta',
-      estado: 'Programado',
-      fechaSolicitud: formatIsoDate(0),
-      fechaRequerida: formatIsoDate(2),
-      canalEntrada: 'SharePoint List Sync',
-      sketchupRef: 'MSH-SKP-POKA-01',
-      notas: 'Fixture para verificación de conector de potencia.',
-      progresoHoras: 0,
-      turnoAsignado: null,
-      diaAsignado: null
-    },
-    {
-      id: 'MSH-2026-005',
-      solicitante: 'Héctor Nuñez',
-      area: 'Taller 5S',
-      estructuraId: 'EST-004',
-      estructuraNombre: 'Shadow Board / Tablero de Herramientas 5S',
-      cantidad: 2,
-      horasEstimadas: 6.0,
-      prioridad: 'Baja',
-      estado: 'Pendiente',
-      fechaSolicitud: formatIsoDate(0),
-      fechaRequerida: formatIsoDate(7),
-      canalEntrada: 'Portal Web Moonshine',
-      sketchupRef: 'MSH-SKP-5S-BOARD-03',
-      notas: 'Para organizar llaves y dados en la celda 4.',
-      progresoHoras: 0,
-      turnoAsignado: null,
-      diaAsignado: null
-    }
-  ];
+const SAMPLE_DEMO_REQUESTERS = new Set([
+  'Carlos Mendoza',
+  'Mariana Silva',
+  'Jorge Trejo',
+  'Valeria Rocha',
+  'Héctor Nuñez'
+]);
+
+function isSampleDemoOrder(order) {
+  if (!order || !order.id) return false;
+  return SAMPLE_DEMO_ORDER_IDS.has(String(order.id).trim().toUpperCase()) &&
+    SAMPLE_DEMO_REQUESTERS.has(String(order.solicitante || '').trim());
+}
+
+function getDefaultOrders() {
+  return [];
 }
 
 // Configuración general
@@ -763,7 +682,15 @@ class MoonshineStore {
   }
 
   static getOrders() {
-    return this.get(STORAGE_KEYS.ORDERS, getDefaultOrders());
+    const orders = this.get(STORAGE_KEYS.ORDERS, getDefaultOrders());
+    if (!Array.isArray(orders)) return [];
+    const cleaned = orders.filter(o => !isSampleDemoOrder(o));
+    if (cleaned.length !== orders.length) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(cleaned));
+      } catch (e) {}
+    }
+    return cleaned;
   }
 
   static saveOrders(orders) {
@@ -1139,23 +1066,51 @@ class SchedulingEngine {
       return sum + needed;
     }, 0);
 
-    // Fecha del Lunes de la semana en curso
+    // Fecha actual local y Lunes de la semana en curso
     const now = new Date();
+    const formatLocalIso = (d) => {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const dayNum = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${dayNum}`;
+    };
+    const todayIso = formatLocalIso(now);
+    const currentShiftInfo = this.getCurrentRealShift();
+    const currentShiftId = currentShiftInfo.shiftId;
+
     const currentDayIdx = now.getDay();
     const diffToMonday = (currentDayIdx === 0 ? -6 : 1) - currentDayIdx;
     const mondayStart = new Date(now);
     mondayStart.setDate(now.getDate() + diffToMonday);
     mondayStart.setHours(0, 0, 0, 0);
 
-    // Proyectar un horizonte continuo de semanas (mínimo 2 semanas, hasta 6 según backlog)
-    const weeksNeeded = Math.max(2, Math.min(6, Math.ceil(totalBacklogHours / 120) + 1));
+    // Calcular capacidad semanal real según el roster para nunca dejar pedidos sin fecha
+    let nominalWeeklyCapacity = 0;
+    DAYS_OF_WEEK.forEach(day => {
+      SHIFTS_DEF.forEach(shift => {
+        const slotData = rosterSchedule[day] && rosterSchedule[day][shift.id];
+        let count = 1;
+        if (slotData) {
+          if (Array.isArray(slotData)) count = Math.max(1, slotData.length);
+          else if (Array.isArray(slotData.working)) count = Math.max(1, slotData.working.length);
+          else if (typeof slotData === 'number') count = Math.max(1, slotData);
+        } else {
+          count = Math.max(1, technicians.filter(t => t.turnoBase === shift.id).length);
+        }
+        nominalWeeklyCapacity += count * effectiveHoursPerTech;
+      });
+    });
+    nominalWeeklyCapacity = Math.max(40, nominalWeeklyCapacity);
+
+    // Proyectar horizonte continuo suficiente para cubrir el 100% del backlog (mínimo 2 semanas, hasta 52)
+    const weeksNeeded = Math.max(2, Math.min(52, Math.ceil(totalBacklogHours / nominalWeeklyCapacity) + 2));
     const scheduleGrid = [];
 
     for (let w = 0; w < weeksNeeded; w++) {
       const weekNum = w + 1;
       DAYS_OF_WEEK.forEach((day, dayIndex) => {
         const slotDate = new Date(mondayStart.getTime() + (w * 7 + dayIndex) * 86400000);
-        const dateIso = slotDate.toISOString().split('T')[0];
+        const dateIso = formatLocalIso(slotDate);
         const dateShortStr = slotDate.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
 
         SHIFTS_DEF.forEach(shift => {
@@ -1183,6 +1138,8 @@ class SchedulingEngine {
           const totalCapacityHours = parseFloat(((techsCount * effectiveHoursPerTech) + shiftOvertimeHours).toFixed(1));
           const workingNames = workingIds.map(id => techMap.get(id)?.name || id);
           const offNames = offIds.map(id => techMap.get(id)?.name || id);
+          const isPast = (dateIso < todayIso) || (dateIso === todayIso && shift.id < currentShiftId);
+          const isToday = (dateIso === todayIso);
 
           scheduleGrid.push({
             weekIndex: w,
@@ -1204,7 +1161,9 @@ class SchedulingEngine {
             overtimeHours: shiftOvertimeHours,
             totalCapacityHours,
             allocatedHours: 0,
-            remainingCapacity: totalCapacityHours,
+            remainingCapacity: isPast ? 0 : totalCapacityHours,
+            isPast,
+            isToday,
             items: []
           });
         });
@@ -1222,7 +1181,9 @@ class SchedulingEngine {
       return d;
     };
 
-    let currentSlotIndex = 0;
+    // Iniciar la secuenciación estrictamente desde HOY y el turno actual
+    const firstActiveSlotIdx = scheduleGrid.findIndex(s => !s.isPast);
+    let currentSlotIndex = firstActiveSlotIdx >= 0 ? firstActiveSlotIdx : 0;
     const scheduledOrders = [];
 
     // Asignación continua de órdenes a los slots de turnos
@@ -1324,7 +1285,7 @@ class SchedulingEngine {
         // Sumar +3 días de holgura de calidad para la fecha de compromiso
         const finishDate = new Date(lastAssignedSlot.dateObj);
         const commitmentDate = addBufferDays(finishDate, 3);
-        const commitmentDateIso = commitmentDate.toISOString().split('T')[0];
+        const commitmentDateIso = formatLocalIso(commitmentDate);
         const daysEs = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
         const commitmentDayName = daysEs[commitmentDate.getDay()];
         const commitmentShortStr = commitmentDate.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -1639,19 +1600,158 @@ class EmailReportGenerator {
 // ==========================================
 class SharePointBridge {
   static COLUMN_PATTERNS = {
-    id: ['title', 'titulo', 'folio', 'id', 'ticket', 'nopedido', 'numorden', 'orden', 'solicitud', 'numeropedido', 'numerodesolicitud'],
-    solicitante: ['solicitante', 'createdby', 'creadopor', 'usuario', 'nombre', 'remitente', 'responsable', 'requester', 'autor', 'solicitadopor'],
-    area: ['area', 'linea', 'ubicacion', 'departamento', 'arealinea', 'seccion', 'planta', 'celda', 'ubicacionarea'],
-    estructuraNombre: ['estructura', 'estructuranombre', 'tipodeestructura', 'estructurasolicitada', 'item', 'producto', 'modelo', 'descripcion', 'descripciondeestructura', 'equipo', 'requerimiento', 'nombreestructura'],
-    cantidad: ['cantidad', 'quantity', 'qty', 'cant', 'piezas', 'pzs', 'numerodepiezas', 'piezastotal'],
-    prioridad: ['prioridad', 'priority', 'urgencia', 'criticidad', 'nivelprioridad', 'importancia'],
-    estado: ['estado', 'status', 'estatus', 'fase', 'etapa', 'situacion'],
-    horasEstimadas: ['horasestimadas', 'horas', 'tiempoestimado', 'tiempo', 'hrs', 'estimadohoras', 'horashombre'],
-    fechaRequerida: ['fecharequerida', 'requireddate', 'fechaentrega', 'fechadeentregadeseada', 'fecharequerimiento', 'fechacompromiso', 'fechalimite', 'fechadeentrega', 'fecha'],
-    fechaSolicitud: ['fechasolicitud', 'created', 'creado', 'fechadecreacion', 'fecharegistro', 'fechapedido'],
-    sketchupRef: ['sketchupref', 'sketchup', 'referencia', 'croquis', 'plano', 'planocroquis', 'diseno', 'modeloskp'],
-    notas: ['notas', 'notes', 'comentarios', 'comments', 'observaciones', 'detalle', 'especificaciones', 'detalles']
+    id: {
+      exact: ['id', 'title', 'titulo', 'folio', 'ticket', 'nopedido', 'numorden', 'orden', 'solicitud', 'numeropedido', 'numerodesolicitud', 'ticketid'],
+      contains: ['folio', 'nopedido', 'numorden', 'numeropedido', 'numerodesolicitud', 'ticketid']
+    },
+    estructuraNombre: {
+      exact: ['nombredelaestacion', 'nombreestacion', 'estacion', 'estructura', 'estructuranombre', 'nombreestructura', 'tipodeestructura', 'estructurasolicitada', 'station', 'stationname', 'item', 'producto', 'modelo', 'descripcion', 'descripciondeestructura', 'equipo', 'requerimiento'],
+      contains: ['nombredelaestacion', 'nombreestacion', 'estacion', 'estructura', 'station', 'producto', 'descripcion', 'requerimiento']
+    },
+    solicitante: {
+      exact: ['creadopor', 'createdby', 'solicitante', 'solicitadopor', 'requester', 'requestedby', 'usuario', 'nombre', 'remitente', 'responsable', 'autor', 'author', 'quienpide'],
+      contains: ['creadopor', 'createdby', 'solicitante', 'solicitadopor', 'requester', 'requestedby', 'remitente', 'responsable']
+    },
+    cantidad: {
+      exact: ['cuantasrequierepz', 'cuantasrequiere', 'cantidad', 'quantity', 'qty', 'cant', 'piezas', 'pzs', 'pz', 'numerodepiezas', 'piezastotal'],
+      contains: ['cuantasrequiere', 'cuantas', 'cantidad', 'quantity', 'piezas', 'numerodepiezas']
+    },
+    area: {
+      exact: ['areaquelarequiere', 'area', 'arealinea', 'linea', 'ubicacion', 'departamento', 'seccion', 'planta', 'celda', 'ubicacionarea', 'department'],
+      contains: ['areaquelarequiere', 'arealinea', 'ubicacion', 'departamento', 'department', 'area', 'linea', 'celda']
+    },
+    sketchupRef: {
+      exact: ['urlsketchup', 'sketchupurl', 'sketchupref', 'sketchup', 'referencia', 'croquis', 'plano', 'planocroquis', 'diseno', 'modeloskp', 'url'],
+      contains: ['urlsketchup', 'sketchup', 'croquis', 'planocroquis', 'modeloskp']
+    },
+    estado: {
+      exact: ['estatus', 'estado', 'status', 'fase', 'etapa', 'situacion'],
+      contains: ['estatus', 'estado', 'status']
+    },
+    fechaRequerida: {
+      exact: ['commitdate', 'fecharequerida', 'requireddate', 'duedate', 'targetdate', 'deliverydate', 'fechaentrega', 'fechadeentregadeseada', 'fecharequerimiento', 'fechacompromiso', 'fechalimite', 'fechadeentrega', 'fecha'],
+      contains: ['commitdate', 'fecharequerida', 'requireddate', 'duedate', 'targetdate', 'deliverydate', 'fechaentrega', 'fechacompromiso', 'fechalimite']
+    },
+    fechaSolicitud: {
+      exact: ['startdate', 'fechasolicitud', 'fechainicio', 'created', 'creado', 'createddate', 'fechadecreacion', 'fecharegistro', 'fechapedido'],
+      contains: ['startdate', 'fechasolicitud', 'fechainicio', 'createddate', 'fechadecreacion', 'fecharegistro', 'fechapedido']
+    },
+    prioridad: {
+      exact: ['prioridad', 'priority', 'urgencia', 'criticidad', 'nivelprioridad', 'importancia'],
+      contains: ['prioridad', 'priority', 'urgencia', 'criticidad']
+    },
+    horasEstimadas: {
+      exact: ['horasestimadas', 'horas', 'tiempoestimado', 'tiempo', 'hrs', 'estimadohoras', 'horashombre'],
+      contains: ['horasestimadas', 'tiempoestimado', 'horashombre', 'estimadohoras']
+    },
+    precio: {
+      exact: ['precio', 'price', 'costo', 'cost', 'preciounitario', 'totalprecio', 'monto'],
+      contains: ['precio', 'price', 'costo']
+    },
+    notas: {
+      exact: ['notas', 'notes', 'comentarios', 'comments', 'observaciones', 'detalle', 'especificaciones', 'detalles'],
+      contains: ['notas', 'notes', 'comentarios', 'comments', 'observaciones', 'especificaciones']
+    }
   };
+
+  /**
+   * Mapeo inteligente 1-a-1 de encabezados (coincidencias exactas primero, luego por especificidad)
+   */
+  static matchColumns(headers) {
+    const colMap = {};
+    const usedHeaders = new Set();
+    const cleanedHeaders = headers.map(h => ({ raw: h, clean: SharePointBridge.cleanHeader(h) }));
+
+    // Paso 1: Coincidencias exactas
+    for (const [field, rule] of Object.entries(SharePointBridge.COLUMN_PATTERNS)) {
+      const exactPatterns = rule.exact || [];
+      for (const hObj of cleanedHeaders) {
+        if (usedHeaders.has(hObj.raw) || !hObj.clean) continue;
+        if (exactPatterns.includes(hObj.clean)) {
+          colMap[field] = hObj.raw;
+          usedHeaders.add(hObj.raw);
+          break;
+        }
+      }
+    }
+
+    // Paso 2: Coincidencias parciales ordenadas por mayor longitud/especificidad (nunca reutiliza columnas)
+    const candidates = [];
+    for (const [field, rule] of Object.entries(SharePointBridge.COLUMN_PATTERNS)) {
+      if (colMap[field]) continue;
+      const containsPatterns = rule.contains || [];
+      for (const hObj of cleanedHeaders) {
+        if (usedHeaders.has(hObj.raw) || !hObj.clean) continue;
+        for (const p of containsPatterns) {
+          if (hObj.clean.includes(p)) {
+            const score = p.length * 10 + (hObj.clean.startsWith(p) ? 5 : 0);
+            candidates.push({ field, header: hObj.raw, score });
+          }
+        }
+      }
+    }
+
+    candidates.sort((a, b) => b.score - a.score);
+    for (const c of candidates) {
+      if (!colMap[c.field] && !usedHeaders.has(c.header)) {
+        colMap[c.field] = c.header;
+        usedHeaders.add(c.header);
+      }
+    }
+
+    return colMap;
+  }
+
+  /**
+   * Detecta si una columna de fechas usa formato MDY (EE.UU./SharePoint) o DMY (México)
+   */
+  static detectDateOrder(rawRows, headerName) {
+    if (!headerName) return 'DMY';
+    let mdyVotes = 0;
+    let dmyVotes = 0;
+
+    for (const row of rawRows) {
+      const v = row[headerName];
+      if (v === undefined || v === null || v instanceof Date) continue;
+      const s = String(v).trim();
+      const m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/);
+      if (m) {
+        const a = parseInt(m[1], 10);
+        const b = parseInt(m[2], 10);
+        if (b > 12 && a >= 1 && a <= 12) mdyVotes++;
+        else if (a > 12 && b >= 1 && b <= 12) dmyVotes++;
+      }
+    }
+
+    if (mdyVotes > dmyVotes) return 'MDY';
+    if (dmyVotes > mdyVotes) return 'DMY';
+
+    const cleanH = SharePointBridge.cleanHeader(headerName);
+    if (cleanH.includes('date') || cleanH === 'created') return 'MDY';
+    return 'DMY';
+  }
+
+  /**
+   * Extrae un código corto legible de un enlace de SketchUp
+   */
+  static extractSketchupInfo(rawVal, matchedCat) {
+    const val = String(rawVal || '').trim();
+    if (/^https?:\/\//i.test(val)) {
+      const skpMatch = val.match(/sketchup\.com\/share\/[^?]+\/([A-Za-z0-9_-]+)/i);
+      const shortRef = skpMatch ? `SKP-${skpMatch[1]}` : (matchedCat && matchedCat.sketchupCode ? matchedCat.sketchupCode : 'Enlace 3D');
+      return { sketchupRef: shortRef, sketchupUrl: val };
+    }
+    if (/^file:/i.test(val)) {
+      return {
+        sketchupRef: (matchedCat && matchedCat.sketchupCode) ? matchedCat.sketchupCode : 'Archivo Local',
+        sketchupUrl: (matchedCat && matchedCat.sketchupUrl) ? matchedCat.sketchupUrl : ''
+      };
+    }
+    return {
+      sketchupRef: val || (matchedCat && matchedCat.sketchupCode ? matchedCat.sketchupCode : ''),
+      sketchupUrl: (matchedCat && matchedCat.sketchupUrl) ? matchedCat.sketchupUrl : ''
+    };
+  }
 
   /**
    * Normaliza texto de encabezados eliminando acentos, espacios y caracteres especiales
@@ -1666,12 +1766,15 @@ class SharePointBridge {
   }
 
   /**
-   * Normaliza cualquier formato de fecha (números seriales de Excel, ISO, DD/MM/YYYY, etc.) a YYYY-MM-DD
+   * Normaliza cualquier formato de fecha (números seriales de Excel, ISO, M/D/YYYY, D/M/YYYY) a YYYY-MM-DD
    */
-  static normalizeDate(val) {
+  static normalizeDate(val, preferredOrder = 'DMY') {
     if (!val) return '';
     if (val instanceof Date && !isNaN(val.getTime())) {
-      return val.toISOString().split('T')[0];
+      const y = val.getFullYear();
+      const m = String(val.getMonth() + 1).padStart(2, '0');
+      const d = String(val.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
     }
     const s = String(val).trim();
     if (!s) return '';
@@ -1687,21 +1790,55 @@ class SharePointBridge {
     // YYYY-MM-DD o YYYY/MM/DD
     const isoMatch = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
     if (isoMatch) {
-      return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
+      const y = parseInt(isoMatch[1], 10);
+      const m = parseInt(isoMatch[2], 10);
+      const d = parseInt(isoMatch[3], 10);
+      if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      }
+      return '';
     }
 
-    // DD/MM/YYYY o DD-MM-YYYY (común en español / México)
-    const dmyMatch = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
-    if (dmyMatch) {
-      return `${dmyMatch[3]}-${dmyMatch[2].padStart(2, '0')}-${dmyMatch[1].padStart(2, '0')}`;
+    // M/D/YYYY, D/M/YYYY, M/D/YY o D/M/YY
+    const slashMatch = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/);
+    if (slashMatch) {
+      const a = parseInt(slashMatch[1], 10);
+      const b = parseInt(slashMatch[2], 10);
+      let year = parseInt(slashMatch[3], 10);
+      if (year < 100) year += 2000;
+
+      let month, day;
+      if (b > 12 && a >= 1 && a <= 12) {
+        month = a;
+        day = b;
+      } else if (a > 12 && b >= 1 && b <= 12) {
+        day = a;
+        month = b;
+      } else if (preferredOrder === 'MDY') {
+        month = a;
+        day = b;
+      } else {
+        day = a;
+        month = b;
+      }
+
+      if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+        return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      }
+      return '';
     }
 
-    // Intento con Date.parse
-    const parsed = new Date(s);
-    if (!isNaN(parsed.getTime())) {
-      return parsed.toISOString().split('T')[0];
+    // Solo aceptar Date.parse si parece contener un mes textual o separadores de fecha
+    if (/[a-z]{3,}/i.test(s) && /\d{4}/.test(s)) {
+      const parsed = new Date(s);
+      if (!isNaN(parsed.getTime())) {
+        const y = parsed.getFullYear();
+        const m = String(parsed.getMonth() + 1).padStart(2, '0');
+        const d = String(parsed.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+      }
     }
-    return s;
+    return '';
   }
 
   /**
@@ -1787,18 +1924,18 @@ class SharePointBridge {
       reader.onload = (e) => {
         try {
           let rawRows = [];
-          if (typeof XLSX !== 'undefined') {
+          if (!isBinaryExcel) {
+            const textDecoder = new TextDecoder('utf-8');
+            const text = textDecoder.decode(e.target.result);
+            rawRows = SharePointBridge.parseCsvFallback(text);
+          } else if (typeof XLSX !== 'undefined') {
             const data = new Uint8Array(e.target.result);
             const wb = XLSX.read(data, { type: 'array', cellDates: true });
             if (!wb.SheetNames || wb.SheetNames.length === 0) {
               throw new Error('El archivo de Excel no contiene ninguna hoja.');
             }
             const firstSheet = wb.Sheets[wb.SheetNames[0]];
-            rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '', raw: false });
-          } else if (!isBinaryExcel) {
-            const textDecoder = new TextDecoder('utf-8');
-            const text = textDecoder.decode(e.target.result);
-            rawRows = SharePointBridge.parseCsvFallback(text);
+            rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '', raw: true });
           } else {
             throw new Error('La librería para leer archivos Excel (.xlsx) aún no se ha cargado. Por favor espera un momento o revisa tu conexión a la red.');
           }
@@ -1812,72 +1949,76 @@ class SharePointBridge {
           const catalog = MoonshineStore.getCatalog();
           const headers = Object.keys(rawRows[0] || {});
 
-          // Mapeo inteligente de columnas
-          const colMap = {};
-          const matchedFields = {};
-          headers.forEach(h => {
-            const clean = SharePointBridge.cleanHeader(h);
-            for (const [field, patterns] of Object.entries(SharePointBridge.COLUMN_PATTERNS)) {
-              if (!colMap[field]) {
-                const matchFound = patterns.some(p => {
-                  return clean === p || clean.startsWith(p) || clean.includes(p) || p.includes(clean);
-                });
-                if (matchFound) {
-                  colMap[field] = h;
-                  matchedFields[field] = h;
-                }
-              }
-            }
-          });
+          // Mapeo inteligente 1-a-1 de columnas
+          const colMap = SharePointBridge.matchColumns(headers);
+          const matchedFields = { ...colMap };
+          const reqDateOrder = SharePointBridge.detectDateOrder(rawRows, colMap.fechaRequerida);
+          const solDateOrder = SharePointBridge.detectDateOrder(rawRows, colMap.fechaSolicitud);
 
           let generatedCounter = 1;
-          const mappedOrders = rawRows.map((row, idx) => {
-            const getVal = (field) => {
+          const mappedOrders = rawRows.map((row) => {
+            const getRaw = (field) => {
               const key = colMap[field];
-              return key && row[key] !== undefined ? String(row[key]).trim() : '';
+              return key && row[key] !== undefined ? row[key] : '';
+            };
+            const getVal = (field) => {
+              const raw = getRaw(field);
+              if (raw instanceof Date) return raw;
+              return raw !== undefined && raw !== null ? String(raw).trim() : '';
             };
 
-            let folio = getVal('id');
+            let folio = String(getVal('id') || '').trim();
             if (!folio) {
               folio = `MSH-SP-${new Date().getFullYear()}-${String(currentOrders.length + generatedCounter).padStart(3, '0')}`;
               generatedCounter++;
             }
 
-            const solicitante = getVal('solicitante') || 'Solicitante SharePoint';
-            const area = getVal('area') || 'General';
-            let estructuraNombre = getVal('estructuraNombre') || 'Estructura Estándar';
-            const cantidad = Math.max(1, parseInt(getVal('cantidad') || '1', 10) || 1);
+            const solicitante = String(getVal('solicitante') || '').trim() || 'Solicitante SharePoint';
+            const area = String(getVal('area') || '').trim() || 'General';
+            const rawEstructura = String(getVal('estructuraNombre') || '').trim();
+            const estructuraNombre = rawEstructura || 'Estructura Estándar';
+            const cantidad = Math.max(1, parseInt(String(getVal('cantidad') || '1').replace(/[^0-9]/g, ''), 10) || 1);
             const prioridad = SharePointBridge.normalizePriority(getVal('prioridad'));
-            
+
             // Estado por defecto: Pendiente para que entre a la cola de fabricación
-            let estado = getVal('estado');
+            const rawEstado = String(getVal('estado') || '').trim();
+            let estado = rawEstado;
             const validStates = ['Pendiente', 'Programado', 'En Fabricación', 'Listo para Entrega', 'Entregado'];
             if (!estado || !validStates.includes(estado)) {
               estado = 'Pendiente';
             }
 
-            // Buscar en catálogo
+            // Buscar en catálogo (coincidencia exacta primero, luego parcial)
             let estructuraId = '';
-            let horasEstimadas = parseFloat(getVal('horasEstimadas')) || 0;
-            const normEst = estructuraNombre.toLowerCase();
-            const matchedCat = catalog.find(c => {
-              const cName = c.name.toLowerCase();
-              return cName === normEst || normEst.includes(cName) || cName.includes(normEst);
-            });
+            let horasEstimadas = parseFloat(String(getVal('horasEstimadas') || '').replace(/[^0-9.]/g, '')) || 0;
+            const normEst = rawEstructura.toLowerCase();
+            let matchedCat = null;
+            if (normEst) {
+              matchedCat = catalog.find(c => (c.name || '').trim().toLowerCase() === normEst);
+              if (!matchedCat && normEst.length >= 3) {
+                matchedCat = catalog.find(c => {
+                  const cName = (c.name || '').trim().toLowerCase();
+                  return cName.length >= 3 && (normEst.includes(cName) || cName.includes(normEst));
+                });
+              }
+            }
 
             if (matchedCat) {
               estructuraId = matchedCat.id;
               if (horasEstimadas <= 0) {
-                horasEstimadas = (matchedCat.baseHours || 5.0) * cantidad;
+                const unitHrs = parseFloat(matchedCat.standardHours || matchedCat.baseHours || 5.0) || 5.0;
+                horasEstimadas = parseFloat((unitHrs * cantidad).toFixed(1));
               }
             } else if (horasEstimadas <= 0) {
-              horasEstimadas = 5.0 * cantidad;
+              horasEstimadas = parseFloat((5.0 * cantidad).toFixed(1));
             }
 
-            const fechaRequerida = SharePointBridge.normalizeDate(getVal('fechaRequerida')) || '';
-            const fechaSolicitud = SharePointBridge.normalizeDate(getVal('fechaSolicitud')) || new Date().toISOString().split('T')[0];
-            const sketchupRef = getVal('sketchupRef') || '';
-            const notas = getVal('notas') || '';
+            const fechaRequerida = SharePointBridge.normalizeDate(getRaw('fechaRequerida'), reqDateOrder) || '';
+            const fechaSolicitud = SharePointBridge.normalizeDate(getRaw('fechaSolicitud'), solDateOrder) || new Date().toISOString().split('T')[0];
+            const { sketchupRef, sketchupUrl } = SharePointBridge.extractSketchupInfo(getVal('sketchupRef'), matchedCat);
+            const rawPrecio = String(getVal('precio') || '').replace(/[^0-9.-]/g, '');
+            const precio = rawPrecio ? (parseFloat(rawPrecio) || 0) : 0;
+            const notas = String(getVal('notas') || '').trim();
 
             const isExisting = existingIds.has(folio.trim().toUpperCase());
 
@@ -1890,11 +2031,14 @@ class SharePointBridge {
               cantidad,
               prioridad,
               estado,
+              estatusSharePoint: rawEstado || '',
               horasEstimadas,
+              precio,
               fechaSolicitud,
               fechaRequerida,
               canalEntrada: 'SharePoint File Import',
               sketchupRef,
+              sketchupUrl,
               notas,
               progresoHoras: 0,
               isExisting
@@ -1946,15 +2090,24 @@ class SharePointBridge {
       if (existingIdx !== -1) {
         if (updateExisting) {
           // Actualizar datos respetando el progreso ya acumulado
+          const prev = currentOrders[existingIdx];
+          const prevReqValid = SharePointBridge.normalizeDate(prev.fechaRequerida);
           currentOrders[existingIdx] = {
-            ...currentOrders[existingIdx],
-            solicitante: imported.solicitante || currentOrders[existingIdx].solicitante,
-            area: imported.area || currentOrders[existingIdx].area,
-            estructuraNombre: imported.estructuraNombre || currentOrders[existingIdx].estructuraNombre,
-            cantidad: imported.cantidad || currentOrders[existingIdx].cantidad,
-            prioridad: imported.prioridad || currentOrders[existingIdx].prioridad,
-            fechaRequerida: imported.fechaRequerida || currentOrders[existingIdx].fechaRequerida,
-            notas: imported.notas ? (currentOrders[existingIdx].notas ? currentOrders[existingIdx].notas + ' | ' + imported.notas : imported.notas) : currentOrders[existingIdx].notas
+            ...prev,
+            solicitante: imported.solicitante || prev.solicitante,
+            area: imported.area || prev.area,
+            estructuraId: imported.estructuraId || prev.estructuraId,
+            estructuraNombre: imported.estructuraNombre || prev.estructuraNombre,
+            cantidad: imported.cantidad || prev.cantidad,
+            horasEstimadas: imported.horasEstimadas || prev.horasEstimadas,
+            prioridad: imported.prioridad || prev.prioridad,
+            estatusSharePoint: imported.estatusSharePoint || prev.estatusSharePoint || '',
+            precio: imported.precio !== undefined ? imported.precio : (prev.precio || 0),
+            fechaSolicitud: imported.fechaSolicitud || prev.fechaSolicitud,
+            fechaRequerida: imported.fechaRequerida || prevReqValid || '',
+            sketchupRef: imported.sketchupRef || prev.sketchupRef || '',
+            sketchupUrl: imported.sketchupUrl || prev.sketchupUrl || '',
+            notas: imported.notas ? (prev.notas ? prev.notas + ' | ' + imported.notas : imported.notas) : prev.notas
           };
           updatedCount++;
         }
