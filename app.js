@@ -4032,7 +4032,9 @@ class SupabaseCloudSync {
         const currentLocalStr = localStorage.getItem(row.store_key);
         const incomingStr = JSON.stringify(row.store_data);
 
-        if (currentLocalStr !== incomingStr && (!prevTs || row.updated_at > prevTs)) {
+        const incomingTs = Date.parse(row.updated_at || '') || 0;
+        const prevParsedTs = Date.parse(prevTs || '') || 0;
+        if (currentLocalStr !== incomingStr && (!prevTs || incomingTs > prevParsedTs)) {
           localStorage.setItem(row.store_key, incomingStr);
           this.lastTimestamps[row.store_key] = row.updated_at;
           anyChanged = true;
