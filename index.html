@@ -3227,11 +3227,13 @@ Asunto: URGENTE: 2 mesas de ensamble ergonómicas y 1 rack dinámico con perfil 
 
       tbody.innerHTML = SHIFTS_DEF.map(shift => {
         const cells = DAYS_OF_WEEK.map(day => {
-          const techs = roster[day] && roster[day][shift.id] ? roster[day][shift.id] : 2;
-          const isTwo = techs === 2;
+          const techs = (roster[day] && roster[day][shift.id] !== undefined) ? roster[day][shift.id] : 0;
+          const isTwo = techs >= 2;
           const btnClass = isTwo 
             ? 'bg-emerald-50 text-emerald-800 border-emerald-300 font-bold' 
-            : 'bg-amber-50 text-amber-800 border-amber-300 font-bold';
+            : (techs === 1
+                ? 'bg-amber-50 text-amber-800 border-amber-300 font-bold'
+                : 'bg-red-50 text-red-700 border-red-300 font-bold');
 
           return `
             <td class="py-2 px-1">
@@ -3303,13 +3305,17 @@ Asunto: URGENTE: 2 mesas de ensamble ergonómicas y 1 rack dinámico con perfil 
       if (elT2) elT2.textContent = techs.filter(t => t.turnoBase === 2).length;
       if (elT3) elT3.textContent = techs.filter(t => t.turnoBase === 3).length;
 
-      // Calcular capacidad semanal total
+      // Calcular capacidad semanal total real usando metas individuales
+      const techMap = new Map(techs.map(t => [t.id, t]));
       let totalWeeklyHours = 0;
       DAYS_OF_WEEK.forEach(day => {
         SHIFTS_DEF.forEach(shift => {
           const slot = sched[day] && sched[day][shift.id];
-          const workingCount = (slot && Array.isArray(slot.working)) ? slot.working.length : 2;
-          totalWeeklyHours += workingCount * 7.5;
+          const workingIds = (slot && Array.isArray(slot.working)) ? slot.working.filter(id => techMap.has(id)) : [];
+          workingIds.forEach(id => {
+            const t = techMap.get(id);
+            totalWeeklyHours += (t && parseFloat(t.metaHorasTurno) > 0) ? parseFloat(t.metaHorasTurno) : 7.5;
+          });
         });
       });
       if (elCap) elCap.textContent = `${totalWeeklyHours.toFixed(1)} h`;
@@ -3391,10 +3397,13 @@ Asunto: URGENTE: 2 mesas de ensamble ergonómicas y 1 rack dinámico con perfil 
 
         const dayCells = DAYS_OF_WEEK.map(day => {
           const slot = (schedule[day] && schedule[day][shift.id]) ? schedule[day][shift.id] : { working: [], off: [] };
-          const workingIds = Array.isArray(slot.working) ? slot.working : [];
-          const offIds = Array.isArray(slot.off) ? slot.off : [];
+          const workingIds = (Array.isArray(slot.working) ? slot.working : []).filter(tid => techMap.has(tid));
+          const offIds = (Array.isArray(slot.off) ? slot.off : []).filter(tid => techMap.has(tid));
           const workingCount = workingIds.length;
-          const capacityHours = workingCount * 7.5;
+          const capacityHours = parseFloat(workingIds.reduce((sum, tid) => {
+            const t = techMap.get(tid);
+            return sum + ((t && parseFloat(t.metaHorasTurno) > 0) ? parseFloat(t.metaHorasTurno) : 7.5);
+          }, 0).toFixed(1));
 
           const capBadge = workingCount >= 2 
             ? `<span class="bg-emerald-100 text-emerald-800 text-[10px] font-black px-2 py-0.5 rounded-md">${workingCount} Téc (${capacityHours}h)</span>`
@@ -3404,23 +3413,29 @@ Asunto: URGENTE: 2 mesas de ensamble ergonómicas y 1 rack dinámico con perfil 
 
           // Chips para técnicos trabajando
           const workingChips = workingIds.map(tid => {
-            const t = techMap.get(tid) || { id: tid, name: tid };
+            const t = techMap.get(tid);
+            const isExtraSupport = t.turnoBase !== shift.id;
             return `
               <div onclick="toggleTechDay('${day}', ${shift.id}, '${t.id}')" 
                    class="group flex items-center justify-between bg-emerald-50 hover:bg-emerald-100 border border-emerald-300/80 px-2 py-1 rounded-lg text-[11px] font-bold text-emerald-900 mb-1 cursor-pointer transition shadow-2xs"
-                   title="🟢 ${t.name}: Trabajando. Clic para marcar DESCANSO rotativo">
+                   title="🟢 ${t.name}: Trabajando${isExtraSupport ? ` (Apoyo desde Turno ${t.turnoBase})` : ''}. Clic para marcar DESCANSO rotativo">
                 <span class="truncate flex items-center space-x-1.5">
                   <span class="w-2 h-2 rounded-full bg-emerald-500 inline-block shrink-0"></span>
                   <span class="truncate">${t.name}</span>
+                  ${isExtraSupport ? `<span class="text-[8px] font-bold bg-indigo-100 text-indigo-700 px-1 rounded shrink-0">Apoyo T${t.turnoBase}</span>` : ''}
                 </span>
-                <span class="text-[9px] text-emerald-700 opacity-60 group-hover:opacity-100 font-normal ml-1">Descansar?</span>
+                <span class="flex items-center space-x-1 shrink-0 ml-1">
+                  <span class="text-[9px] text-emerald-700 opacity-60 group-hover:opacity-100 font-normal">Descansar?</span>
+                  ${isExtraSupport ? `<button type="button" onclick="event.stopPropagation(); removeTechFromShift('${day}', ${shift.id}, '${t.id}')" class="text-slate-400 hover:text-red-600 font-black px-0.5 leading-none" title="Quitar apoyo de este turno">&times;</button>` : ''}
+                </span>
               </div>
             `;
           }).join('');
 
           // Chips para técnicos descansando
           const offChips = offIds.map(tid => {
-            const t = techMap.get(tid) || { id: tid, name: tid };
+            const t = techMap.get(tid);
+            const isExtraSupport = t.turnoBase !== shift.id;
             return `
               <div onclick="toggleTechDay('${day}', ${shift.id}, '${t.id}')" 
                    class="group flex items-center justify-between bg-slate-100 hover:bg-emerald-50 border border-dashed border-slate-300 px-2 py-1 rounded-lg text-[11px] font-medium text-slate-500 mb-1 cursor-pointer transition"
@@ -3429,7 +3444,10 @@ Asunto: URGENTE: 2 mesas de ensamble ergonómicas y 1 rack dinámico con perfil 
                   <span class="w-2 h-2 rounded-full bg-amber-400 inline-block shrink-0"></span>
                   <span class="line-through truncate">${t.name}</span>
                 </span>
-                <span class="text-[9px] text-amber-700 font-bold ml-1">Descanso</span>
+                <span class="flex items-center space-x-1 shrink-0 ml-1">
+                  <span class="text-[9px] text-amber-700 font-bold">Descanso</span>
+                  ${isExtraSupport ? `<button type="button" onclick="event.stopPropagation(); removeTechFromShift('${day}', ${shift.id}, '${t.id}')" class="text-slate-400 hover:text-red-600 font-black px-0.5 leading-none" title="Quitar de este turno">&times;</button>` : ''}
+                </span>
               </div>
             `;
           }).join('');
@@ -3499,6 +3517,7 @@ Asunto: URGENTE: 2 mesas de ensamble ergonómicas y 1 rack dinámico con perfil 
       renderWeeklyGrid();
       renderOrdersTable();
       renderDeliveryStatusPlan();
+      if (typeof renderFloorTechSelector === 'function') renderFloorTechSelector();
       renderTallerFloor();
       if (typeof renderTechniciansEfficiency === 'function') renderTechniciansEfficiency();
       updateKPIs();
@@ -3519,12 +3538,19 @@ Asunto: URGENTE: 2 mesas de ensamble ergonómicas y 1 rack dinámico con perfil 
       showToast('Técnico asignado al turno.', 'success');
     }
 
+    function removeTechFromShift(day, shiftId, techId) {
+      MoonshineStore.removeTechFromShift(day, shiftId, techId);
+      SchedulingEngine.runAutoSchedule();
+      refreshAllAfterRosterChange();
+      showToast('Técnico removido del turno de apoyo.', 'info');
+    }
+
     function resetDefaultRosterSchedule() {
-      if (confirm('¿Deseas restablecer el rol semanal de descansos al esquema inicial 24/7?')) {
+      if (confirm('¿Deseas alinear el rol semanal al turno base de cada técnico registrado (sin descansos)?')) {
         MoonshineStore.resetRosterToDefault();
         SchedulingEngine.runAutoSchedule();
         refreshAllAfterRosterChange();
-        showToast('Rol de descansos restablecido a los valores predeterminados.', 'info');
+        showToast('Rol semanal alineado al turno base de tus técnicos registrados.', 'info');
       }
     }
 

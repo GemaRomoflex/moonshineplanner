@@ -704,7 +704,7 @@ class MoonshineStore {
       roster[day] = {};
       SHIFTS_DEF.forEach(shift => {
         const slot = schedule[day] && schedule[day][shift.id];
-        let count = 2;
+        let count = 0;
         if (slot) {
           if (Array.isArray(slot)) count = slot.length;
           else if (Array.isArray(slot.working)) count = slot.working.length;
@@ -721,15 +721,144 @@ class MoonshineStore {
   }
 
   static getTechnicians() {
-    return this.get(STORAGE_KEYS.TECHNICIANS, getDefaultTechnicians());
+    const raw = this.get(STORAGE_KEYS.TECHNICIANS, getDefaultTechnicians());
+    if (!Array.isArray(raw)) return getDefaultTechnicians();
+    return raw.map(t => ({
+      ...t,
+      turnoBase: [1, 2, 3].includes(parseInt(t.turnoBase, 10)) ? parseInt(t.turnoBase, 10) : 1,
+      metaHorasTurno: parseFloat(t.metaHorasTurno) > 0 ? parseFloat(t.metaHorasTurno) : 7.5
+    }));
   }
 
   static saveTechnicians(techs) {
     this.set(STORAGE_KEYS.TECHNICIANS, techs);
   }
 
+  static buildScheduleFromTechnicians(techs) {
+    const schedule = {};
+    DAYS_OF_WEEK.forEach(day => {
+      schedule[day] = {
+        1: { working: [], off: [] },
+        2: { working: [], off: [] },
+        3: { working: [], off: [] }
+      };
+      techs.forEach(t => {
+        const baseShift = [1, 2, 3].includes(parseInt(t.turnoBase, 10)) ? parseInt(t.turnoBase, 10) : 1;
+        if (!schedule[day][baseShift].working.includes(t.id)) {
+          schedule[day][baseShift].working.push(t.id);
+        }
+      });
+    });
+    return schedule;
+  }
+
+  static reconcileRosterSchedule(rawSchedule, techs) {
+    const techList = Array.isArray(techs) ? techs : this.getTechnicians();
+    const techMap = new Map(techList.map(t => [t.id, t]));
+    const source = (rawSchedule && typeof rawSchedule === 'object') ? rawSchedule : getDefaultRosterSchedule();
+    const schedule = {};
+
+    // 1. Normalizar estructura de días/turnos, limpiar IDs inexistentes y duplicados
+    DAYS_OF_WEEK.forEach(day => {
+      schedule[day] = {};
+      SHIFTS_DEF.forEach(shift => {
+        const rawSlot = source[day] && source[day][shift.id];
+        let working = [];
+        let off = [];
+        if (rawSlot) {
+          if (Array.isArray(rawSlot)) {
+            working = rawSlot.slice();
+          } else if (typeof rawSlot === 'object') {
+            working = Array.isArray(rawSlot.working) ? rawSlot.working.slice() : [];
+            off = Array.isArray(rawSlot.off) ? rawSlot.off.slice() : [];
+          }
+        }
+        const seenOff = new Set();
+        const cleanOff = [];
+        off.forEach(id => {
+          if (techMap.has(id) && !seenOff.has(id)) {
+            seenOff.add(id);
+            cleanOff.push(id);
+          }
+        });
+        const seenWork = new Set();
+        const cleanWork = [];
+        working.forEach(id => {
+          if (techMap.has(id) && !seenOff.has(id) && !seenWork.has(id)) {
+            seenWork.add(id);
+            cleanWork.push(id);
+          }
+        });
+        schedule[day][shift.id] = { working: cleanWork, off: cleanOff };
+      });
+    });
+
+    // 2. Garantizar que cada técnico esté en su turnoBase (corrigiendo desfasajes previos y conservando descansos)
+    techList.forEach(t => {
+      const baseShift = [1, 2, 3].includes(parseInt(t.turnoBase, 10)) ? parseInt(t.turnoBase, 10) : 1;
+
+      // Detectar ANTES de mover si el técnico estaba asignado los 7 días en un turno distinto a su turnoBase (desfase completo)
+      const staleWrongShifts = new Set();
+      SHIFTS_DEF.forEach(shift => {
+        if (shift.id === baseShift) return;
+        const inWrongShiftAllWeek = DAYS_OF_WEEK.every(day => {
+          const otherSlot = schedule[day][shift.id];
+          return otherSlot.working.includes(t.id) || otherSlot.off.includes(t.id);
+        });
+        if (inWrongShiftAllWeek) {
+          staleWrongShifts.add(shift.id);
+        }
+      });
+
+      DAYS_OF_WEEK.forEach(day => {
+        const baseSlot = schedule[day][baseShift];
+        const inBase = baseSlot.working.includes(t.id) || baseSlot.off.includes(t.id);
+
+        if (!inBase) {
+          let wasOff = false;
+          SHIFTS_DEF.forEach(shift => {
+            if (shift.id === baseShift) return;
+            const otherSlot = schedule[day][shift.id];
+            if (otherSlot.off.includes(t.id)) {
+              wasOff = true;
+              otherSlot.off = otherSlot.off.filter(id => id !== t.id);
+            }
+            if (otherSlot.working.includes(t.id)) {
+              otherSlot.working = otherSlot.working.filter(id => id !== t.id);
+            }
+          });
+          if (wasOff) {
+            baseSlot.off.push(t.id);
+          } else {
+            baseSlot.working.push(t.id);
+          }
+        } else if (staleWrongShifts.size > 0) {
+          staleWrongShifts.forEach(wrongShiftId => {
+            const otherSlot = schedule[day][wrongShiftId];
+            otherSlot.working = otherSlot.working.filter(id => id !== t.id);
+            otherSlot.off = otherSlot.off.filter(id => id !== t.id);
+          });
+        }
+      });
+    });
+
+    const changed = JSON.stringify(rawSchedule) !== JSON.stringify(schedule);
+    return { schedule, changed };
+  }
+
+  static syncRosterScheduleWithTechnicians(persist = true) {
+    const raw = this.get(STORAGE_KEYS.ROSTER_SCHEDULE, null);
+    const techs = this.getTechnicians();
+    const { schedule, changed } = this.reconcileRosterSchedule(raw, techs);
+    if (persist && raw !== null && changed) {
+      this.saveRosterSchedule(schedule);
+    }
+    return { schedule, changed };
+  }
+
   static getRosterSchedule() {
-    return this.get(STORAGE_KEYS.ROSTER_SCHEDULE, getDefaultRosterSchedule());
+    const { schedule } = this.syncRosterScheduleWithTechnicians(true);
+    return schedule;
   }
 
   static saveRosterSchedule(schedule) {
@@ -746,7 +875,7 @@ class MoonshineStore {
     const newTech = {
       id: tech.id || `TEC-${nextNum}`,
       name: (tech.name || 'Nuevo Técnico').trim(),
-      turnoBase: parseInt(tech.turnoBase, 10) || 1,
+      turnoBase: [1, 2, 3].includes(parseInt(tech.turnoBase, 10)) ? parseInt(tech.turnoBase, 10) : 1,
       rol: (tech.rol || 'Técnico de Ensamble Moonshine').trim(),
       especialidad: tech.especialidad || 'Estructuras Nuevas',
       metaHorasTurno: parseFloat(tech.metaHorasTurno) || 7.5,
@@ -755,11 +884,17 @@ class MoonshineStore {
     techs.push(newTech);
     this.saveTechnicians(techs);
 
-    // Asignar en el horario semanal en su turno base
+    // Asignar en el horario semanal exclusivamente en su turno base
     const schedule = this.getRosterSchedule();
     DAYS_OF_WEEK.forEach(day => {
       if (!schedule[day]) schedule[day] = {};
-      if (!schedule[day][newTech.turnoBase]) schedule[day][newTech.turnoBase] = { working: [], off: [] };
+      SHIFTS_DEF.forEach(shift => {
+        if (!schedule[day][shift.id]) schedule[day][shift.id] = { working: [], off: [] };
+        if (shift.id !== newTech.turnoBase) {
+          schedule[day][shift.id].working = schedule[day][shift.id].working.filter(tid => tid !== newTech.id);
+          schedule[day][shift.id].off = schedule[day][shift.id].off.filter(tid => tid !== newTech.id);
+        }
+      });
       const slot = schedule[day][newTech.turnoBase];
       if (!Array.isArray(slot.working)) slot.working = [];
       if (!Array.isArray(slot.off)) slot.off = [];
@@ -778,7 +913,8 @@ class MoonshineStore {
       const prevShift = parseInt(techs[idx].turnoBase, 10) || 1;
       const updated = { ...techs[idx], ...data };
       if (data.turnoBase !== undefined) {
-        updated.turnoBase = parseInt(data.turnoBase, 10) || prevShift;
+        const parsedShift = parseInt(data.turnoBase, 10);
+        updated.turnoBase = [1, 2, 3].includes(parsedShift) ? parsedShift : prevShift;
       }
       if (data.metaHorasTurno !== undefined) {
         updated.metaHorasTurno = parseFloat(data.metaHorasTurno) || 7.5;
@@ -786,22 +922,37 @@ class MoonshineStore {
       techs[idx] = updated;
       this.saveTechnicians(techs);
 
-      // Si cambió de turno base, moverlo automáticamente en el calendario semanal conservando sus descansos
-      if (updated.turnoBase !== prevShift) {
-        const schedule = this.getRosterSchedule();
-        DAYS_OF_WEEK.forEach(day => {
-          if (!schedule[day]) schedule[day] = {};
-          let wasOff = false;
+      // Alinear siempre al técnico en su turno base en el calendario semanal conservando sus descansos
+      const schedule = this.getRosterSchedule();
+      let scheduleChanged = updated.turnoBase !== prevShift;
+      DAYS_OF_WEEK.forEach(day => {
+        if (!schedule[day]) schedule[day] = {};
+        let wasOff = false;
+        let inOtherShift = false;
+        SHIFTS_DEF.forEach(shift => {
+          const slot = schedule[day][shift.id];
+          if (!slot) return;
+          const isOffHere = Array.isArray(slot.off) && slot.off.includes(id);
+          const isWorkingHere = Array.isArray(slot.working) && slot.working.includes(id);
+          if (isOffHere) wasOff = true;
+          if (shift.id !== updated.turnoBase && (isOffHere || isWorkingHere)) {
+            inOtherShift = true;
+          }
+        });
+
+        const targetExisting = schedule[day][updated.turnoBase];
+        const inTarget = targetExisting && (
+          (Array.isArray(targetExisting.working) && targetExisting.working.includes(id)) ||
+          (Array.isArray(targetExisting.off) && targetExisting.off.includes(id))
+        );
+
+        if (updated.turnoBase !== prevShift || inOtherShift || !inTarget) {
+          scheduleChanged = true;
           SHIFTS_DEF.forEach(shift => {
             const slot = schedule[day][shift.id];
             if (!slot) return;
-            if (Array.isArray(slot.off) && slot.off.includes(id)) {
-              wasOff = true;
-              slot.off = slot.off.filter(tid => tid !== id);
-            }
-            if (Array.isArray(slot.working)) {
-              slot.working = slot.working.filter(tid => tid !== id);
-            }
+            if (Array.isArray(slot.off)) slot.off = slot.off.filter(tid => tid !== id);
+            if (Array.isArray(slot.working)) slot.working = slot.working.filter(tid => tid !== id);
           });
           if (!schedule[day][updated.turnoBase]) {
             schedule[day][updated.turnoBase] = { working: [], off: [] };
@@ -814,7 +965,9 @@ class MoonshineStore {
           } else {
             if (!targetSlot.working.includes(id)) targetSlot.working.push(id);
           }
-        });
+        }
+      });
+      if (scheduleChanged) {
         this.saveRosterSchedule(schedule);
       }
     }
@@ -1019,8 +1172,8 @@ class MoonshineStore {
   }
 
   static resetRosterToDefault() {
-    this.saveTechnicians(getDefaultTechnicians());
-    this.saveRosterSchedule(getDefaultRosterSchedule());
+    const techs = this.getTechnicians();
+    this.saveRosterSchedule(this.buildScheduleFromTechnicians(techs));
   }
 
   static getSettings() {
@@ -3888,15 +4041,19 @@ class SupabaseCloudSync {
         }
       });
 
-      if (anyChanged) {
+      const { changed: rosterReconciled } = MoonshineStore.syncRosterScheduleWithTechnicians(true);
+
+      if (anyChanged || rosterReconciled) {
         SchedulingEngine.runAutoSchedule();
         if (typeof renderOrdersTable === 'function') renderOrdersTable();
         if (typeof renderDeliveryStatusPlan === 'function') renderDeliveryStatusPlan();
         if (typeof renderWeeklyGrid === 'function') renderWeeklyGrid();
+        if (typeof renderFloorTechSelector === 'function') renderFloorTechSelector();
         if (typeof renderTallerFloor === 'function') renderTallerFloor();
         if (typeof renderTechniciansEfficiency === 'function') renderTechniciansEfficiency();
         if (typeof renderTechniciansManagement === 'function') renderTechniciansManagement();
         if (typeof renderRosterCalendar === 'function') renderRosterCalendar();
+        if (typeof renderRosterMatrix === 'function') renderRosterMatrix();
         if (typeof renderCatalogGrid === 'function') renderCatalogGrid();
         if (typeof renderStructureSelect === 'function') renderStructureSelect();
         if (typeof updateKPIs === 'function') updateKPIs();
